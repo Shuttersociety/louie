@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Desktop Organizer 2027</title>
+<style>
+  :root{--bg:#07070b;--panel:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--text:#f2f2f2;--muted:#8b8b93;--orange:#ff7a2b;--orange2:#ffb070;--sans:-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",Arial,sans-serif;--mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{min-height:100vh;background:radial-gradient(900px 600px at 12% 8%,rgba(255,110,40,.35),transparent 60%),radial-gradient(800px 700px at 92% 18%,rgba(170,60,255,.28),transparent 62%),radial-gradient(900px 700px at 70% 105%,rgba(40,120,255,.26),transparent 60%),var(--bg);color:var(--text);font-family:var(--sans);padding:16px}
+  button{font:inherit;cursor:pointer}
+  .desk{max-width:1280px;margin:0 auto;display:grid;grid-template-columns:260px 1fr;gap:14px}
+  .card{background:linear-gradient(155deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid var(--line);border-radius:22px;padding:16px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);display:flex;flex-direction:column;gap:10px;min-width:0}
+  .label{font:800 10.5px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:#d8d8de;display:flex;align-items:center;gap:8px}
+  .label i{width:8px;height:8px;border-radius:2px;background:var(--orange);display:inline-block}
+  .meta{font:11px var(--mono);color:var(--muted)}
+  .row{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.07);font-size:13px}
+  .row.done span{color:var(--muted);text-decoration:line-through}
+  .chk{width:18px;height:18px;border-radius:6px;border:1.5px solid #55555d;background:transparent;color:#140600;font-size:12px;font-weight:800;padding:0;flex:none}
+  .chk.on{background:var(--orange);border-color:var(--orange)}
+  .x{background:none;border:0;color:var(--muted);font-size:16px;margin-left:auto}
+  .add{display:flex;gap:6px}
+  .add input{flex:1;min-width:0;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:7px 11px;font-size:13px;color:var(--text);outline:none}
+  .btn{background:var(--orange);color:#1a0800;border:0;border-radius:99px;padding:7px 14px;font:700 12px var(--sans)}
+  .main{display:grid;gap:14px;min-width:0}
+  .hello{background:linear-gradient(120deg,rgba(255,90,35,.7),rgba(200,35,20,.5) 55%,rgba(90,15,40,.3));border:1px solid rgba(255,190,150,.3);border-radius:24px;padding:20px 24px}
+  .hello .date{font:800 46px var(--sans);letter-spacing:-.04em;line-height:1}
+  .hello .sub{font:400 13px var(--sans);opacity:.8;margin-top:6px}
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+  .big{font:200 44px var(--sans);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+  .big small{font:300 14px var(--sans);color:var(--muted)}
+  .bar{height:8px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
+  .bar>b{display:block;height:100%;background:linear-gradient(90deg,var(--orange),var(--orange2));border-radius:99px}
+  .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .tile{display:flex;flex-direction:column;gap:6px;justify-content:space-between;min-height:96px;text-decoration:none;color:var(--text);background:linear-gradient(155deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid var(--line);border-radius:20px;padding:14px;transition:border-color .4s,box-shadow .4s}
+  .tile:hover{border-color:rgba(255,170,110,.5);box-shadow:0 0 22px rgba(255,110,40,.3)}
+  .tile .k{font:800 10px var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  .tile .v{font:300 18px var(--sans)}
+  .tile.o{background:linear-gradient(155deg,rgba(255,150,90,.42),rgba(180,90,50,.22))}
+  .slide{position:relative;height:150px;border-radius:16px;background:linear-gradient(135deg,#2a1408,#0c0c12 60%,#10203a);display:grid;place-items:center;font:11px var(--mono);color:var(--muted);text-align:center;padding:10px}
+  .list{display:flex;flex-direction:column;gap:6px}
+  @media (max-width:900px){.desk{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<div class="desk">
+  <aside class="card">
+    <div class="label"><i></i>Tasks</div>
+    <div class="list" id="tasks"></div>
+    <div class="add"><input id="taskIn" placeholder="Add a task" aria-label="Add a task"><button class="btn" id="taskAdd" type="button">Add</button></div>
+    <div class="label" style="margin-top:8px"><i></i>Brain dump</div>
+    <div class="list" id="dump"></div>
+    <div class="add"><input id="dumpIn" placeholder="Note it down" aria-label="Brain dump note"><button class="btn" id="dumpAdd" type="button">Add</button></div>
+  </aside>
+
+  <main class="main">
+    <section class="hello">
+      <div class="date" id="date"></div>
+      <div class="sub" id="sub"></div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <div class="label"><i></i>Computer</div>
+        <div class="big" id="cpu">–<small>%</small></div>
+        <div class="bar"><b id="cpuBar" style="width:0%"></b></div>
+        <div class="meta">CPU load. Shows sample values here; your own computer reports live stats in the full organizer.</div>
+      </div>
+      <div class="card">
+        <div class="label"><i></i>Habits</div>
+        <div class="list" id="habits"></div>
+      </div>
+      <div class="card">
+        <div class="label"><i></i>Photos</div>
+        <div class="slide">Add your own photos or a shared folder here</div>
+      </div>
+    </section>
+
+    <section class="tiles">
+      <a class="tile" href="https://mail.google.com/" target="_blank" rel="noopener"><span class="k">Mail</span><span class="v">Gmail</span></a>
+      <a class="tile" href="https://calendar.google.com/" target="_blank" rel="noopener"><span class="k">Calendar</span><span class="v">Google Calendar</span></a>
+      <a class="tile o" href="https://claude.ai/" target="_blank" rel="noopener"><span class="k">AI</span><span class="v">Claude</span></a>
+      <a class="tile" href="https://chatgpt.com/" target="_blank" rel="noopener"><span class="k">AI</span><span class="v">ChatGPT</span></a>
+    </section>
+  </main>
+</div>
+
+<script>
+(function(){
+  var KEY='desktop-organizer-2027-share';
+  var S;
+  try{ S=JSON.parse(localStorage.getItem(KEY)); }catch(e){ S=null; }
+  if(!S) S={tasks:[{t:'Finish proposal',d:false},{t:'30 minute walk',d:false}],dump:['Buy flowers'],habits:[{t:'Move for 30 minutes',d:true},{t:'Read before bed',d:false},{t:'Plan tomorrow',d:false}]};
+  function save(){ try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} }
+  function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function $(id){ return document.getElementById(id); }
+
+  function renderDate(){
+    var d=new Date(), days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], h=d.getHours();
+    $('date').textContent=days[d.getDay()]+' '+d.getDate();
+    $('sub').textContent=(h<12?'Good morning.':h<18?'Good afternoon.':'Good evening.')+' Three things matter today.';
+  }
+  function renderTasks(){
+    $('tasks').innerHTML=S.tasks.map(function(t,i){
+      return '<div class="row'+(t.d?' done':'')+'"><button class="chk'+(t.d?' on':'')+'" data-act="task" data-i="'+i+'">'+(t.d?'✓':'')+'</button><span>'+esc(t.t)+'</span><button class="x" data-act="taskdel" data-i="'+i+'" aria-label="Delete">×</button></div>';
+    }).join('')||'<div class="meta">No tasks yet.</div>';
+  }
+  function renderDump(){
+    $('dump').innerHTML=S.dump.map(function(t,i){
+      return '<div class="row"><span>'+esc(t)+'</span><button class="x" data-act="dumpdel" data-i="'+i+'" aria-label="Delete">×</button></div>';
+    }).join('')||'<div class="meta">Empty.</div>';
+  }
+  function renderHabits(){
+    $('habits').innerHTML=S.habits.map(function(h,i){
+      return '<div class="row'+(h.d?' done':'')+'"><button class="chk'+(h.d?' on':'')+'" data-act="habit" data-i="'+i+'">'+(h.d?'✓':'')+'</button><span>'+esc(h.t)+'</span></div>';
+    }).join('');
+  }
+  function renderCpu(){
+    var v=Math.round(20+Math.random()*30);
+    $('cpu').innerHTML=v+'<small>%</small>';
+    $('cpuBar').style.width=v+'%';
+  }
+  function renderAll(){ renderDate(); renderTasks(); renderDump(); renderHabits(); renderCpu(); save(); }
+
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-act]'); if(!b) return;
+    var i=Number(b.getAttribute('data-i')), a=b.getAttribute('data-act');
+    if(a==='task'){ S.tasks[i].d=!S.tasks[i].d; }
+    if(a==='taskdel'){ S.tasks.splice(i,1); }
+    if(a==='dumpdel'){ S.dump.splice(i,1); }
+    if(a==='habit'){ S.habits[i].d=!S.habits[i].d; }
+    renderAll();
+  });
+  $('taskAdd').addEventListener('click',function(){
+    var v=$('taskIn').value.trim(); if(!v) return;
+    S.tasks.push({t:v,d:false}); $('taskIn').value=''; renderAll();
+  });
+  $('dumpAdd').addEventListener('click',function(){
+    var v=$('dumpIn').value.trim(); if(!v) return;
+    S.dump.push(v); $('dumpIn').value=''; renderAll();
+  });
+  renderAll();
+})();
+</script>
+</body>
+</html>
