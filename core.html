@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Louie</title>
+<style>
+  :root { --accent: #7fe0ff; --ok: #6ff0b4; --warn: #ffc35a; --bad: #ff6b78; --ink: #e6eefb; --dim: #8b9bb8; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 10px; }          /* 1rem = 10px, scaled to the screen by fitText() */
+  html, body { height: 100%; overflow: hidden; background: #070b16; color: var(--ink); cursor: default;
+    font: 400 1.5rem/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; }
+  body { background: radial-gradient(ellipse at 50% 42%, #1a2342 0%, #0d1428 48%, #060913 100%); }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: transform 1.2s cubic-bezier(.3,.7,.2,1); }
+  #waves { position: absolute; left: 0; top: 14.5%; width: 100%; height: 60%; pointer-events: none; }
+  .panel { position: absolute; z-index: 2; transition: opacity .6s; }
+  #under { position: relative; }
+  .label { font-size: 1.3rem; color: var(--accent); font-weight: 500; }
+
+  #left { top: 5vh; left: 3.4vw; width: min(30rem, 25vw); }
+  #clock { font: 200 7.6rem/1 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif; letter-spacing: -.035em; margin-left: -.4rem;
+    font-variant-numeric: tabular-nums; }
+  #date { font-size: 1.7rem; margin-top: 1rem; color: var(--ink); }
+  #weather { color: var(--dim); }
+  #shoots { margin-top: 2.6rem; }
+  #shoots:empty { display: none; }
+  #shoots .row { margin-top: 1.2rem; padding-left: 1.2rem; border-left: 1px solid rgba(127,224,255,.45); }
+  #shoots .row.open { border-color: var(--warn); }
+  #shoots .when { color: var(--dim); font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+  #shoots .none { margin-top: 1rem; color: var(--dim); }
+
+  /* cards that come up under the shoots during a system check */
+  #report { position: absolute; top: 100%; left: 0; right: 0; margin-top: 3rem; display: flex; flex-direction: column; gap: 3rem; }
+  #report:not(.on) { pointer-events: none; }
+  #report .card { opacity: 0; transform: translateY(.8rem); transition: opacity .5s, transform .5s; }
+  body.listed #report .card.in { opacity: 1; transform: none; }
+  #report header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; font-size: 1.3rem; color: var(--dim); white-space: nowrap; }
+  #report header b { color: var(--accent); font-weight: 500; }
+  #cpu { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 1.6rem; margin-top: .3rem; }
+  #cpu strong { font-size: 3.4rem; font-weight: 200; letter-spacing: -.03em; line-height: 1.15; font-variant-numeric: tabular-nums; min-width: 6.4rem; }
+  #cpu svg { width: 100%; height: 3.2rem; overflow: visible; }
+  #cpu path { fill: none; stroke: url(#cpuline); stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+  #machine { font-size: 1.2rem; color: var(--dim); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  #mails > div { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; margin-top: .75rem; line-height: 1.3; }
+  #mails span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #mails .from { font-size: 1.35rem; } #mails .new .from::before { content: ""; display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--accent); margin-right: .7rem; vertical-align: .12em; }
+  #mails .at, #mails .about { font-size: 1.2rem; color: var(--dim); } #mails .about { grid-column: 1 / 3; }
+  #mails .none { font-size: 1.3rem; color: var(--dim); display: block; }
+  #agents { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem 1rem; margin-top: .8rem; }
+  #agents div { display: flex; align-items: center; gap: .8rem; font-size: 1.25rem; white-space: nowrap; }
+  #agents svg { width: calc(var(--k) * 1.7); height: calc(var(--k) * 1.7); flex: none; color: #c9dcf8; }
+  #agents .away { opacity: .4; }
+  body.listed #shoots .row:nth-of-type(n+4) { display: none; }          /* leaves room for the cards */
+  body.listed #shoots[data-more]::after { content: attr(data-more); display: block; margin-top: .9rem; font-size: 1.2rem; color: var(--dim); }
+
+  #pill { border: 0; background: none; top: 5vh; left: 50%; transform: translateX(-50%); padding: 0.7rem 1.6rem; border-radius: 9.9rem; font: inherit; font-size: 1.3rem;
+    color: var(--accent);  display: flex; align-items: center; gap: 0.9rem; }
+  #pill i { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: currentColor; }
+  #pill.tap { cursor: pointer; }
+
+  #board { top: 46%; right: 3.4vw; width: 36rem; transform: translateY(-50%); opacity: 0; pointer-events: none; }
+  #board.show { opacity: 1; }
+  #board h1 { font-size: 2.6rem; font-weight: 300; letter-spacing: -.015em; }
+  #count { color: var(--dim); font-size: 1.3rem; margin: 2px 0 1.4rem; }
+  .item { display: grid; grid-template-columns: 2rem 1fr auto; gap: 0 0.6rem; padding: 0.5rem 0; opacity: .32; transition: opacity .25s; }
+  .item.run, .item.pass, .item.warn, .item.fail { opacity: 1; }
+  .item .note { color: var(--dim); font-size: 1.3rem; text-align: right; align-self: center; }
+  .item .mark { font-weight: 700; }
+  .item .name { white-space: nowrap; }
+  .item.run .mark { color: var(--accent); animation: blink .5s infinite alternate; }
+  .item.pass .mark { color: var(--ok); }
+  .item.warn .mark, .item.warn .note { color: var(--warn); }
+  .item.fail .mark, .item.fail .note { color: var(--bad); }
+  @keyframes blink { to { opacity: .25; } }
+  #verdict { margin-top: 1.6rem; font-size: 1.9rem; font-weight: 400; letter-spacing: -.01em; min-height: 2.6rem; opacity: 0; transition: opacity .4s; }
+  #verdict.show { opacity: 1; }
+
+  /* what's being said, with the typing box under it: one column, so they can't overlap */
+  #bottom { left: 50%; bottom: 3.4vh; transform: translateX(-50%); display: flex; flex-direction: column;
+    align-items: center; gap: 2.4rem; pointer-events: none; }
+  #words { width: min(86rem, 38vw); }
+  body.listed #words { width: min(76rem, 28vw); }
+  #words { text-align: center; opacity: 0; transition: opacity .5s; text-wrap: balance;
+    font: 300 2.7rem/1.32 -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif; letter-spacing: -.015em; color: #f4f8ff; text-shadow: 0 0 2.4rem rgba(6,9,19,.9), 0 0 .8rem rgba(6,9,19,.8); }
+  #words.show { opacity: 1; }
+  #words.you { color: var(--dim); font-size: 2rem; font-weight: 400; }
+  #words.long { font-size: 2.2rem; }
+  #words span { display: inline-block; opacity: 0; animation: word .5s cubic-bezier(.2,.7,.2,1) forwards; }
+  @keyframes word { from { opacity: 0; transform: translateY(.5rem); filter: blur(5px); } to { opacity: 1; transform: none; filter: none; } }
+  @media (prefers-reduced-motion: reduce) { #words span { animation-duration: .01s; } }
+
+  #form { display: none; width: 46rem; }
+  #form.show { display: block; pointer-events: auto; }
+  #form input { width: 100%; padding: .4rem 0; border: 0; border-radius: 0; background: none; outline: none; text-align: center; color: #f4f8ff; caret-color: var(--accent); font: inherit; font-size: 1.9rem; font-weight: 300; letter-spacing: -.01em; -webkit-appearance: none; }
+  #form input::placeholder { color: var(--dim); }
+  /* the dock: shortcuts as thin line icons on a curved horizon */
+  #dome { position: absolute; z-index: 1; left: 50%; bottom: 0; width: 64vw; height: 13vh; transform: translateX(-50%); pointer-events: none; transition: opacity .6s; overflow: visible; }
+  #dock { display: flex; align-items: flex-start; gap: calc(var(--k) * 0.5); margin-top: calc(var(--k) * 1.4); pointer-events: auto; transition: opacity .6s; }
+  #dock:empty { display: none; }
+  #dock button { position: relative; width: calc(var(--k) * 4.4); height: calc(var(--k) * 6.2); border: 0; background: none; font: inherit; color: #c9dcf8; cursor: pointer; outline: none;
+    display: flex; justify-content: center; padding-top: calc(var(--k) * 1.1); transform: translateY(var(--drop, 0)); transition: color .3s; }
+  svg.line { fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+  #dock .art { height: calc(var(--k) * 2.3); transition: transform .28s cubic-bezier(.2,.8,.2,1.2), filter .3s; }
+  #dock .art svg { width: calc(var(--k) * 2.3); height: calc(var(--k) * 2.3); display: block; }
+  #dock button.open { color: #fff1d6; }
+  #dock button:hover, #dock button:focus-visible { color: #fff; }
+  #dock button:hover .art, #dock button:focus-visible .art { transform: translateY(-.25rem) scale(1.14); filter: drop-shadow(0 0 .7rem rgba(150,210,255,.75)); }
+  #dock .name { position: absolute; top: calc(var(--k) * 4.1); left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 1.15rem; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #dock button:hover .name, #dock button:focus-visible .name { opacity: .95; }
+  #dock .name small { font-size: 1rem; opacity: .5; margin-left: .5rem; }
+  #dock button::after { content: ""; position: absolute; top: calc(var(--k) * 4.4); width: calc(var(--k) * 0.35); height: calc(var(--k) * 0.35); border-radius: 50%; background: currentColor; opacity: 0; transition: opacity .3s; }
+  #dock button.open::after { opacity: .9; }
+  #dock button:hover::after, #dock button:focus-visible::after { opacity: 0; }
+  #dock button.away { opacity: .35; }
+  #dock .bounce .art { animation: bounce .7s cubic-bezier(.3,0,.4,1) 2; }
+  @keyframes bounce { 50% { transform: translateY(-1.2rem); } }
+
+  /* the AI team: agents and skills */
+  #team { top: 5vh; right: 3.4vw; width: 30rem; max-height: 76vh; display: flex; flex-direction: column; gap: 1.1rem; }
+  body.listed #team, body.noteam #team { opacity: 0; pointer-events: none; }
+  #tabs { display: flex; gap: 2rem; padding-left: .8rem; }
+  #tabs button { border: 0; background: none; color: var(--dim); font: inherit; font-size: 1.5rem; font-weight: 500; padding: .4rem 0; cursor: pointer; outline: none; transition: .25s; }
+  #tabs button.on { color: var(--accent); }
+  #crew { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: .3rem; scrollbar-width: none;
+    padding-bottom: 2.4rem; margin-bottom: -1.4rem; -webkit-mask-image: linear-gradient(#000 calc(100% - 4.5rem), transparent); mask-image: linear-gradient(#000 calc(100% - 4.5rem), transparent); }
+  #crew::-webkit-scrollbar { display: none; }
+  #crew .group { font-size: 1.2rem; color: var(--dim); padding: 1rem .9rem .3rem; }
+  #crew button { display: grid; grid-template-columns: 3rem 1fr; align-items: center; gap: 0 1rem; text-align: left; border: 1px solid transparent; border-radius: 1.4rem; background: none;
+    color: var(--ink); font: inherit; padding: .65rem .8rem; cursor: pointer; outline: none; flex: none; transition: background .25s, border-color .25s; }
+  #crew button:hover, #crew button:focus-visible { background: rgba(255,255,255,.09); }
+  #crew button.on { background: rgba(127,224,255,.14); }
+  #crew i { grid-row: span 2; width: 3rem; height: 3rem; display: grid; place-items: center; color: #c9dcf8; transition: color .25s; }
+  #crew i svg { width: calc(var(--k) * 2); height: calc(var(--k) * 2); }
+  #crew button:hover i, #crew button.on i { color: #fff; }
+  #crew b { font-size: 1.4rem; font-weight: 500; line-height: 1.25; }
+  #crew span { font-size: 1.15rem; color: var(--dim); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  #keys { right: 3.4vw; bottom: 5vh; display: flex; gap: calc(var(--k) * 0.8); }
+  #keys button { width: calc(var(--k) * 3.2); height: calc(var(--k) * 3.8); border: 0; background: none; color: #c9dcf8; opacity: .75; cursor: pointer; display: grid; place-items: center; outline: none; transition: opacity .3s, filter .3s; }
+  #keys button:hover, #keys button:focus-visible { opacity: 1; color: #fff; filter: drop-shadow(0 0 .7rem rgba(150,210,255,.75)); }
+  #keys svg { width: calc(var(--k) * 2); height: calc(var(--k) * 2); fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+  body.clean #left, body.clean #keys, body.clean #dock, body.clean #dome, body.clean #team, body.clean #pill { opacity: 0; pointer-events: none; }
+  body.still { cursor: none; }
+</style>
+</head>
+<body>
+<canvas id="waves" aria-hidden="true"></canvas>
+<canvas id="gl"></canvas>
+
+<section class="panel" id="left">
+  <div id="clock">--:--</div>
+  <div id="date"></div>
+  <div id="weather"></div>
+  <div id="under"><div id="shoots"></div>
+  <div id="report">
+    <div class="card" id="rmac"><header><b>CPU</b><span id="cores"></span></header>
+      <div id="cpu"><strong id="cpunow"></strong><svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="cpuline"><stop stop-color="#ffc48a"/><stop offset="1" stop-color="#7fe0ff"/></linearGradient></defs><path id="cpupath"/></svg></div>
+      <div id="machine"></div></div>
+    <div class="card" id="rmail"><header><b>Emails received</b><span id="mailcount"></span></header><div id="mails"></div></div>
+    <div class="card" id="ragents"><header><b>AI agents</b><span id="agentcount"></span></header><div id="agents"></div></div>
+  </div></div>
+</section>
+
+<button class="panel" id="pill" type="button"><i></i><span id="pilltext">Connecting</span></button>
+
+<section class="panel" id="board" aria-live="polite">
+  <h1>System check</h1>
+  <div id="count"></div>
+  <div id="items"></div>
+  <div id="verdict"></div>
+</section>
+
+<section class="panel" id="team" aria-label="AI team">
+  <div id="tabs"><button type="button" data-tab="agents" class="on">Agents</button><button type="button" data-tab="skills">Skills</button></div>
+  <div id="crew"></div>
+</section>
+
+<svg id="dome" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+  <defs><linearGradient id="rim"><stop offset="0" stop-color="#9fd0ff" stop-opacity="0"/><stop offset=".22" stop-color="#9fd0ff" stop-opacity=".55"/><stop offset=".5" stop-color="#e6f4ff"/><stop offset=".78" stop-color="#9fd0ff" stop-opacity=".55"/><stop offset="1" stop-color="#9fd0ff" stop-opacity="0"/></linearGradient>
+  <linearGradient id="glow" x2="0" y2="1"><stop stop-color="#5d9be8" stop-opacity=".26"/><stop offset="1" stop-color="#3a66b8" stop-opacity=".03"/></linearGradient></defs>
+  <path d="M0 100A500 100 0 0 1 1000 100z" fill="url(#glow)"/><path d="M0 100A500 100 0 0 1 1000 100" fill="none" stroke="url(#rim)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+</svg>
+
+<div class="panel" id="bottom">
+<div id="words"></div>
+<form id="form" autocomplete="off"><input id="input" maxlength="500" placeholder="Type to Louie" aria-label="Type to Louie"></form>
+<nav id="dock" aria-label="Shortcuts"></nav>
+</div>
+<nav class="panel" id="keys">
+  <button id="bteam" title="AI team (A)" aria-label="Show or hide the AI team"><svg viewBox="0 0 24 24"><circle cx="9" cy="8.500" r="3.200"/><path d="M3.500 19c.4-3.300 2.600-5 5.500-5s5.100 1.700 5.500 5M15.500 5.700a3 3 0 0 1 0 5.700M17.300 14.400c1.900.7 3 2.300 3.200 4.600"/></svg></button>
+  <button id="bcheck" title="System check (S)" aria-label="System check"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 13 3-7h5"/></svg></button>
+  <button id="btype" title="Type (T)" aria-label="Type"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M12 10h.01M17 10h.01M8 14h8"/></svg></button>
+  <button id="bhide" title="Only the orb (H)" aria-label="Show only the orb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg></button>
+  <button id="bclose" title="Close (Esc)" aria-label="Close full screen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</nav>
+
+<script>
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+const $ = (id) => document.getElementById(id);
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Louie-Token": TOKEN },
+                                           body: JSON.stringify(body || {}) }).catch(() => {});
+
+// ---------- how the orb behaves in each state ----------
+// spread: how far it comes apart, spin: how fast it turns, flow: how fast the ribbons move, a/b: its two colours
+const MOODS = {
+  idle:      { spread: .42, spin: .10, flow: .22, a: [1.00, .72, .46], b: [.38, .86, .92] },
+  listening: { spread: .28, spin: .16, flow: .55, a: [.55, 1.0, .74], b: [.30, .92, .86] },
+  thinking:  { spread: .70, spin: .55, flow: .55, a: [1.00, .80, .42], b: [.62, .66, 1.0] },
+  working:   { spread: .80, spin: .45, flow: .60, a: [1.00, .62, .34], b: [.44, .84, .96] },
+  speaking:  { spread: .55, spin: .20, flow: .60, a: [1.00, .76, .54], b: [.42, .90, 1.0] },
+  error:     { spread: .90, spin: .08, flow: .25, a: [1.00, .36, .38], b: [.86, .46, .52] },
+  off:       { spread: .15, spin: .04, flow: .08, a: [.48, .54, .66], b: [.36, .44, .58] },
+  check:     { spread: 1.0, spin: .24, flow: .50, a: [1.00, .66, .42], b: [.34, .88, .84] },
+};
+const LABEL = { idle: "Louie", listening: "Listening", thinking: "Thinking", working: "Working", speaking: "Speaking, tap to stop",
+                error: "Problem", off: "Wake word off" };
+let state = "idle", detail = "", online = false, checking = false, level = 0, levelGoal = 0, flash = 0;
+
+function pill() {
+  const p = $("pill"), s = online ? state : "error";
+  $("pilltext").textContent = !online ? "Louie isn't running" : checking && state !== "speaking" ? "Checking"
+    : state === "error" && detail ? detail : LABEL[state];
+  p.classList.toggle("tap", online && state === "speaking");
+  p.style.color = s === "error" ? "var(--bad)" : s === "listening" ? "var(--ok)" : s === "thinking" || s === "working" ? "var(--warn)" : "var(--accent)";
+}
+
+// ---------- live updates ----------
+function connect() {
+  const es = new EventSource("/events?view=core&token=" + encodeURIComponent(TOKEN));
+  es.onopen = () => { online = true; pill(); };
+  es.onerror = () => { online = false; pill(); };
+  es.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "state") { state = MOODS[m.state] ? m.state : "idle"; detail = m.detail || ""; pill(); }
+    else if (m.type === "voice") voice = !m.shape.length ? null : { shape: m.shape, step: m.step, from: performance.now() + 120 };   // 120 ms: the time the Mac takes to start the sound
+    else if (m.type === "level") levelGoal = Math.min(1, m.v * 2.2);
+    else if (m.type === "say") { if (!m.old) words(m.role, m.text); }
+    else if (m.type === "clear") $("words").classList.remove("show");
+    else if (m.type === "check") board(m);
+  };
+}
+
+let wordsTimer = 0;
+function words(role, text) {
+  const w = $("words");
+  const list = (text.length > 260 ? text.slice(0, 258) + "…" : text).split(/\s+/).filter(Boolean);
+  const gap = Math.min(55, 1500 / list.length);        // each word glides in, just after the one before
+  w.replaceChildren(...list.flatMap((t, i) => {
+    const s = document.createElement("span"); s.textContent = t; s.style.animationDelay = Math.round(i * gap) + "ms";
+    return [s, " "];
+  }));
+  w.classList.toggle("you", role === "you");
+  w.classList.toggle("long", text.length > 130);
+  w.classList.add("show");
+  clearTimeout(wordsTimer);
+  wordsTimer = setTimeout(() => w.classList.remove("show"), Math.max(4500, text.length * 85));
+}
+
+// ---------- the checklist ----------
+const MARK = { wait: "·", run: "›", pass: "✓", warn: "!", fail: "✕" };
+const WORD = { wait: "", run: "checking", pass: "passed", warn: "look at this", fail: "failed" };
+let boardTimer = 0;
+function board(m) {
+  clearTimeout(boardTimer);
+  const list = $("items");
+  if (list.children.length !== m.items.length)
+    list.replaceChildren(...m.items.map(() => {
+      const row = document.createElement("div");
+      ["mark", "name", "note"].forEach((c) => { const s = document.createElement("span"); s.className = c; row.append(s); });
+      return row;
+    }));
+  m.items.forEach((it, i) => {
+    const row = list.children[i];
+    row.className = "item " + it.status;
+    [MARK[it.status], it.name, it.note || WORD[it.status]].forEach((s, k) => { if (row.children[k].textContent !== s) row.children[k].textContent = s; });
+  });
+  const seen = m.items.filter((i) => ["pass", "warn", "fail"].includes(i.status)).length;
+  $("count").textContent = m.running ? `${seen} of ${m.total} checked` : `${m.passed} of ${m.total} passed in ${m.seconds} s`;
+  const bad = m.total - m.passed, v = $("verdict");
+  v.textContent = m.running ? "" : bad ? `${bad} need${bad === 1 ? "s" : ""} attention` : "All clear";
+  v.style.color = bad ? "var(--warn)" : "var(--ok)";
+  v.classList.toggle("show", !m.running);
+  if (m.report) report(m.report);
+  $("board").classList.add("show"); document.body.classList.add("listed");
+  if (checking && !m.running) flash = 1;
+  checking = m.running;
+  pill();
+  if (!m.running) boardTimer = setTimeout(unlist, bad ? 90000 : 25000);
+}
+
+// ---------- the cards on the left during a check ----------
+const cpuPast = []; let cpuTimer = 0;
+const put = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
+function mac(s) {
+  cpuPast.push(s.cpu); if (cpuPast.length > 30) cpuPast.shift();
+  $("cpunow").textContent = s.cpu + "%"; $("cores").textContent = s.cores ? s.cores + " cores" : "";
+  $("machine").textContent = [s.memory != null ? `Memory ${s.memory}%` : "", s.busiest ? `Busiest: ${s.busiest}` : ""].filter(Boolean).join("   ");
+  const pts = cpuPast.length > 1 ? cpuPast : [s.cpu, s.cpu];
+  $("cpupath").setAttribute("d", pts.map((v, i) => `${i ? "L" : "M"}${(i / (pts.length - 1) * 100).toFixed(1)} ${(30 - v * .28).toFixed(1)}`).join(""));
+}
+async function cpuLive() {                   // keeps moving while the checklist is up
+  try { const r = await fetch("/stats?token=" + encodeURIComponent(TOKEN)); if (r.ok) mac(await r.json()); } catch (e) { /* next time */ }
+}
+function report(r) {
+  $("rmac").classList.toggle("in", !!r.mac); $("rmail").classList.toggle("in", !!r.mail); $("ragents").classList.toggle("in", !!r.agents);
+  if (r.mac && !cpuTimer) { mac(r.mac); cpuTimer = setInterval(cpuLive, 1500); }
+  if (r.shoots) { const n = r.shoots.week - 2; if (n > 0) $("shoots").dataset.more = `+${n} more this week`; else delete $("shoots").dataset.more; }
+  if (r.mail) {
+    $("mailcount").textContent = r.mail.closed ? "" : `${r.mail.today}${r.mail.more ? "+" : ""} today, ${r.mail.unread} unread`;
+    $("mails").replaceChildren(...(r.mail.latest.length ? r.mail.latest.map((m) => {
+      const row = put("div", m.unread ? "new" : "", ""); row.append(put("span", "from", m.from), put("span", "at", m.at), put("span", "about", m.subject)); return row;
+    }) : [put("span", "none", r.mail.closed ? "Open the Mail app to see them here" : "No emails yet")]));
+  }
+  if (r.agents) {
+    $("agentcount").textContent = r.agents.filter((a) => a.ready).length + " ready";
+    $("agents").replaceChildren(...r.agents.map((a) => { const row = put("div", a.ready ? "" : "away", ""); row.innerHTML = ART[a.key] || ART.app; row.append(put("span", "", a.name)); return row; }));
+  }
+}
+function unlist() {
+  $("board").classList.remove("show"); document.body.classList.remove("listed"); clearInterval(cpuTimer); cpuTimer = 0;
+}
+
+// ---------- clock, weather, shoots ----------
+function clock() {
+  const d = new Date();
+  $("clock").textContent = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  $("date").textContent = d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+}
+async function info() {
+  try {
+    const r = await fetch("/info?token=" + encodeURIComponent(TOKEN));
+    if (!r.ok) return;
+    const d = await r.json();
+    $("weather").textContent = d.weather ? `${d.weather.temp}°C, ${d.weather.sky.toLowerCase()}, ${d.weather.place}` : "";
+    const box = $("shoots"), el = (c, t) => { const x = document.createElement("div"); x.className = c; x.textContent = t; return x; };
+    box.replaceChildren(el("label", "Next shoots"));
+    if (!d.shoots) box.append(el("none", "Can't read the shoot sheet"));
+    else if (!d.shoots.length) box.append(el("none", "Nothing in the next 7 days"));
+    else d.shoots.forEach((s) => {
+      const row = el("row" + (s.open ? " open" : ""), "");
+      row.append(el("when", [s.day, s.time, s.open ? "unassigned" : ""].filter(Boolean).join("  ")), el("what", s.what));
+      box.append(row);
+    });
+  } catch (e) { /* tries again in five minutes */ }
+}
+
+// ---------- the dock ----------
+const line = (d) => `<svg class="line" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+// one thin-line icon for each shortcut, agent and skill
+const ART = {
+  'resolve': line('<rect x="3.5" y="9.5" width="17" height="10" rx="1.8"/><path d="M3.7 9.3 19.6 5M8 8.2 6.7 5.5M12.5 7 11.2 4.3M17 5.7 15.7 3.1"/>'),
+  'lightroom': line('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5 16.2 11M19.4 7.8 15 15M19.4 16.2h-8.7M12 20.5 7.8 13M4.6 16.2 9 9M4.6 7.8h8.7"/>'),
+  'photoshop': line('<path d="m12 4 8.5 4.5L12 13 3.5 8.5zM3.5 12.2 12 16.7l8.5-4.5M3.5 15.9 12 20.4l8.5-4.5"/>'),
+  'editor': line('<path d="M12 3.5c.8 5 3.5 7.7 8.5 8.5-5 .8-7.7 3.5-8.5 8.5-.8-5-3.5-7.7-8.5-8.5 5-.8 7.7-3.5 8.5-8.5z"/>'),
+  'raw': line('<path d="M3.5 17.8V7.3a1.3 1.3 0 0 1 1.3-1.3h4.4l2 2.4h8a1.3 1.3 0 0 1 1.3 1.3v8.1a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3z"/>'),
+  'completed': line('<circle cx="12" cy="12" r="8.5"/><path d="m8.3 12.3 2.6 2.6 4.9-5.5"/>'),
+  'whatsapp': line('<path d="M20.5 11.6a8 8 0 0 1-11.9 7L4 20l1.4-4.3a8 8 0 1 1 15.1-4.1z"/>'),
+  'gmail': line('<rect x="3.5" y="5.8" width="17" height="12.4" rx="2"/><path d="m4.2 7.2 7.8 5.9 7.8-5.9"/>'),
+  'work': line('<rect x="3.5" y="8" width="17" height="11.3" rx="2"/><path d="M8.8 8V6.2a1.5 1.5 0 0 1 1.5-1.5h3.4a1.5 1.5 0 0 1 1.5 1.5V8M3.5 12.8h17M12 12v1.8"/>'),
+  'shoots': line('<rect x="4" y="5.3" width="16" height="14.7" rx="2"/><path d="M4 9.8h16M8.3 3.3v3.5M15.7 3.3v3.5"/>'),
+  'disk': line('<ellipse cx="12" cy="6" rx="7.5" ry="2.7"/><path d="M4.5 6v12c0 1.5 3.4 2.7 7.5 2.7s7.5-1.2 7.5-2.7V6M4.5 12c0 1.5 3.4 2.7 7.5 2.7s7.5-1.2 7.5-2.7"/>'),
+  'app': line('<rect x="4.5" y="4.5" width="15" height="15" rx="4"/>'),
+  'style-analyst': line('<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.5 0 2-1 1.6-2.2-.5-1.5.4-2.7 1.9-2.7h2a3 3 0 0 0 3-3.2c-.2-5-4-8.9-8.5-8.9z"/><path d="M8 11h.01M11 7.5h.01M15.3 8.5h.01"/>'),
+  'video-editor': line('<circle cx="6.5" cy="6.8" r="2.7"/><circle cx="6.5" cy="17.2" r="2.7"/><path d="M8.7 8.4 20 17M8.7 15.6 20 7"/>'),
+  'colorist': line('<path d="M6 4v9M6 17v3M12 4v3M12 11v9M18 4v7M18 15v5"/><circle cx="6" cy="15" r="2"/><circle cx="12" cy="9" r="2"/><circle cx="18" cy="13" r="2"/>'),
+  'motion-designer': line('<path d="M3.5 18.5C10 18.5 14 5.5 20.5 5.5"/><circle cx="3.8" cy="18.5" r="1.3"/><circle cx="20.2" cy="5.5" r="1.3"/><path d="M8 5.5h4M12 18.5h4"/>'),
+  'sound-designer': line('<path d="M4 10.5v3M8 7v10M12 4v16M16 8v8M20 10.5v3"/>'),
+  'photo-editor': line('<path d="M4.8 7.5h2.9L9.2 5h5.6l1.5 2.5h2.9a1.3 1.3 0 0 1 1.3 1.3v8.9a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3V8.8a1.3 1.3 0 0 1 1.3-1.3z"/><circle cx="12" cy="13" r="3.4"/>'),
+  'qc-reviewer': line('<path d="M12 3.5 19 6v5.5c0 4.3-2.8 7.5-7 9-4.2-1.5-7-4.7-7-9V6z"/><path d="m9 12 2.2 2.2L15.2 10"/>'),
+  'team': line('<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.4-3.3 2.6-5 5.5-5s5.1 1.7 5.5 5M15.5 5.7a3 3 0 0 1 0 5.7M17.3 14.4c1.9.7 3 2.3 3.2 4.6"/>'),
+  'effects': line('<path d="M13 3.5 5.5 13.5H12l-1 7 7.5-10H12z"/>'),
+  'cartoonify': line('<path d="m4 20 1.2-4.5L16.3 4.4a1.8 1.8 0 0 1 2.5 0l.8.8a1.8 1.8 0 0 1 0 2.5L8.5 18.8zM14 6.7l3.3 3.3"/>'),
+  'floored': line('<path d="M8 4h8M12 4v9M3.5 20 7.5 13.5M20.5 20l-4-6.5M3.5 20h17"/>'),
+  'hyperframes': line('<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M8 5v14M16 5v14M3.5 9.7H8M3.5 14.3H8M16 9.7h4.5M16 14.3h4.5"/>'),
+  'hf-blocks': line('<rect x="4" y="4" width="6.7" height="6.7" rx="1.4"/><rect x="4" y="13.3" width="6.7" height="6.7" rx="1.4"/><rect x="13.3" y="13.3" width="6.7" height="6.7" rx="1.4"/><path d="M16.6 4v6.7M13.3 7.3H20"/>'),
+  'media-use': line('<circle cx="7" cy="17.5" r="2.5"/><circle cx="17" cy="15.5" r="2.5"/><path d="M9.5 17.5V6.5l10-2v11"/>'),
+  'style-sampling': line('<path d="M12 3.8c3.7 4.2 5.8 7.2 5.8 10.2a5.8 5.8 0 0 1-11.6 0c0-3 2.1-6 5.8-10.2zM9 14.5a3 3 0 0 0 2.5 2.6"/>'),
+  'reverse-video': line('<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5"/><path d="m10.5 9.3 4.3 2.7-4.3 2.7z"/>'),
+  'copy-style': line('<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>'),
+  'openfilm': line('<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17M6.2 7h.01M8.7 7h.01"/><path d="m10.5 11.7 3.8 2.3-3.8 2.3z"/>'),
+  'cardboard': line('<path d="M12 3.5 20 8v8l-8 4.5L4 16V8zM4 8l8 4.5L20 8M12 12.5v8"/>'),
+  'watch-video': line('<path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.8"/>'),
+  'social-media': line('<rect x="6.5" y="3" width="11" height="18" rx="2.2"/><path d="M10.8 18.3h2.4"/>'),
+  'marketing': line('<path d="M4 10v4h3.5l9 4.5v-13l-9 4.5zM8 14.3l1.2 5h2.3l-1-3.8M19.3 10a3 3 0 0 1 0 4"/>'),
+  'small-business': line('<path d="M5 11v8.5h14V11M3.8 9 5.5 4.5h13L20.2 9a2.7 2.7 0 0 1-5.4 0 2.8 2.8 0 0 1-5.6 0A2.7 2.7 0 0 1 3.8 9zM10 19.5V15h4v4.5"/>'),
+};
+let dockKeys = [];
+async function dock() {
+  try {
+    const r = await fetch("/dock?token=" + encodeURIComponent(TOKEN)); if (!r.ok) return;
+    const d = await r.json(), el = $("dock");
+    if (!el.children.length) {
+      const make = (key, art, i) => {
+        const b = document.createElement("button"), a = document.createElement("span"), n = document.createElement("span");
+        b.type = "button"; b.dataset.key = key; a.className = "art"; a.innerHTML = ART[art] || ART.app; n.className = "name";
+        b.append(a, n); b.onclick = () => launch(key === "disk" ? "editor" : key); return b;
+      };
+      const kids = d.items.map((it, i) => {
+        const b = make(it.key, it.key), n = b.querySelector(".name"); n.textContent = it.name; b.setAttribute("aria-label", it.name);
+        if (i < 10) { const s = document.createElement("small"); s.textContent = (i + 1) % 10; n.append(s); }
+        return b;
+      });
+      const f = make("disk", "disk"); f.id = "disk"; kids.push(f);
+      el.replaceChildren(...kids); curve();
+    }
+    dockKeys = d.items.map((i) => i.key);
+    d.items.forEach((it) => { const b = el.querySelector(`[data-key="${it.key}"]`); b.classList.toggle("open", it.open); b.classList.toggle("away", !it.ready); });
+    const f = $("disk"), free = !d.disk ? "No drive" : d.disk.free >= 1000 ? (d.disk.free / 1000).toFixed(1) + " TB free" : d.disk.free + " GB free";
+    f.classList.toggle("away", !d.disk); f.querySelector(".name").textContent = free; f.setAttribute("aria-label", "Media drive: " + free);
+  } catch (e) { /* tries again shortly */ }
+}
+// each icon sits a little lower the further it is from the middle, so the row follows the horizon
+function curve() {
+  const w = innerWidth * .32, h = innerHeight * .13;
+  $("dock").querySelectorAll("button").forEach((b) => {
+    const x = Math.min(.95, Math.abs(b.offsetLeft + b.offsetWidth / 2 - $("dock").offsetLeft - $("dock").offsetWidth / 2) / w);
+    b.style.setProperty("--drop", h * (1 - Math.sqrt(1 - x * x)) + "px");
+  });
+}
+addEventListener("resize", () => setTimeout(curve, 60));
+async function launch(key) {
+  const b = $("dock").querySelector(`[data-key="${key}"]`);
+  if (b) { b.classList.add("bounce"); setTimeout(() => b.classList.remove("bounce"), 1500); }
+  const r = await post("/launch", { key }), d = r && r.ok ? await r.json() : { problem: "Louie isn't running" };
+  if (d.problem) words("louie", d.problem); else setTimeout(dock, 2500);
+}
+
+// ---------- the AI team ----------
+let crew = null, tab = "agents", chosen = null;
+async function team() {
+  try { const r = await fetch("/team?token=" + encodeURIComponent(TOKEN)); if (r.ok) { crew = await r.json(); drawCrew(); } } catch (e) { /* stays empty */ }
+}
+function drawCrew() {
+  if (!crew) return;
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  const row = (m) => {
+    const b = document.createElement("button"), i = document.createElement("i"), n = document.createElement("b"), a = document.createElement("span");
+    b.type = "button"; b.className = chosen && chosen.key === m.key ? "on" : ""; i.innerHTML = ART[m.key] || ART.app; n.textContent = m.name; a.textContent = m.about;
+    b.append(i, n, a); b.onclick = () => choose(chosen && chosen.key === m.key ? null : m);
+    return b;
+  };
+  const head = document.createElement("div"); head.className = "group"; head.textContent = "Plugins";
+  $("crew").replaceChildren(...(tab === "agents" ? crew.agents.map(row) : [...crew.skills.map(row), head, ...crew.plugins.map(row)]));
+}
+function choose(m) {
+  chosen = m; const top = $("crew").scrollTop; drawCrew(); $("crew").scrollTop = top;
+  $("input").placeholder = m ? `Job for ${m.name}` : "Type to Louie";
+  typing(!!m);
+}
+document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => { tab = b.dataset.tab; drawCrew(); $("crew").scrollTop = 0; });
+async function giveJob(job) {
+  const m = chosen; choose(null);
+  const r = await post("/job", { key: m.key, job }), d = r && r.ok ? await r.json() : { problem: "Louie isn't running" };
+  words("louie", d.problem || `${m.name} is ready in Claude Code. Press Enter there to start.`);
+}
+
+// ---------- buttons and keys ----------
+const api = () => window.pywebview && window.pywebview.api;
+const typing = (on) => { $("form").classList.toggle("show", on); if (on) setTimeout(() => $("input").focus(), 30); else $("input").blur(); };
+const close = () => { if (api()) api().close(); };
+$("pill").onclick = () => { if (state === "speaking") post("/stop"); };
+$("bcheck").onclick = () => { if (!checking) post("/check"); };
+$("btype").onclick = () => typing(!$("form").classList.contains("show"));
+$("bteam").onclick = () => document.body.classList.toggle("noteam");
+$("bhide").onclick = () => document.body.classList.add("clean");
+$("bclose").onclick = close;
+$("form").onsubmit = (e) => { e.preventDefault(); const t = $("input").value.trim(); $("input").value = ""; if (!t) return; if (chosen) giveJob(t); else post("/ask", { text: t }); };
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();                                  // otherwise macOS also takes the window out of full screen
+    if (e.repeat) return;
+    if (chosen) choose(null);
+    else if ($("form").classList.contains("show")) typing(false);
+    else if (document.body.classList.contains("clean")) document.body.classList.remove("clean");
+    else close();
+    return;
+  }
+  if (document.activeElement === $("input") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "s") $("bcheck").click();
+  else if (k === "a") $("bteam").click();
+  else if (k === "t") { e.preventDefault(); typing(true); }
+  else if (k === "h") document.body.classList.toggle("clean");
+  else if (/^[0-9]$/.test(k) && !document.body.classList.contains("clean")) { const key = dockKeys[(Number(k) + 9) % 10]; if (key) launch(key); }
+});
+let stillTimer = 0;
+addEventListener("mousemove", () => { document.body.classList.remove("still"); clearTimeout(stillTimer);
+  stillTimer = setTimeout(() => document.body.classList.add("still"), 3500); });
+
+// ---------- the orb: one cloud of particles, drawn on the graphics chip ----------
+const cv = $("gl"), gl = cv.getContext("webgl", { alpha: true, antialias: false, premultipliedAlpha: true });
+const N = 120000, STARS = 500;
+const VS = `
+attribute vec4 seed;                       // direction on the sphere (xyz) and a random number (w)
+uniform float time, flow, spread, turn, level, flash, px, star;
+uniform vec2 res; uniform vec3 ca, cb;
+varying vec4 col;
+vec3 drift(vec3 p, float s) {              // a smooth, swirling field
+  return vec3(sin(p.y * 1.9 + s) + cos(p.z * 2.3 - s * .7),
+              sin(p.z * 2.1 + s * .8) + cos(p.x * 1.7 + s * .5),
+              sin(p.x * 2.2 - s * .6) + cos(p.y * 2.0 + s * .9)) * .5;
+}
+void main() {
+  if (star > .5) {
+    gl_Position = vec4(seed.xy, 0., 1.);
+    float tw = .35 + .3 * sin(time * (.3 + seed.w) + seed.w * 40.);
+    gl_PointSize = px * (.8 + seed.w * 1.4);
+    col = vec4(vec3(.75, .85, 1.) * tw * (.25 + seed.z * .6), 0.);
+    return;
+  }
+  vec3 dir = seed.xyz, p = dir;
+  float shell = mix(1., .5 + .5 * seed.w, seed.w > .8 ? .5 : .05)
+            * (1. + spread * .55 * pow(fract(seed.w * 57.), 9.));
+  float f = 1.3, a = .52;
+  for (int i = 0; i < 5; i++) {            // folded by finer and finer swirls: a little = a ball, a lot = ribbons
+    p += drift(p * f, flow + float(i) * 1.7) * spread * a;
+    f *= 1.55; a *= .62;
+  }
+  p *= shell * (1. + level * .16 * sin(dir.y * 7. + time * 5.) + flash * .22) * mix(1., .74, spread);
+  float c = cos(turn), s = sin(turn);
+  p.xz = mat2(c, -s, s, c) * p.xz;
+  float tilt = .28; p.yz = mat2(cos(tilt), -sin(tilt), sin(tilt), cos(tilt)) * p.yz;
+  float z = 3.6 + p.z, scale = 1.34 / z;
+  float fit = min(res.x, res.y * 1.35) / res.y * .86;
+  gl_Position = vec4(p.x * scale * fit * res.y / res.x, p.y * scale * fit + .11, 0., 1.);
+  gl_PointSize = px * clamp(3.4 / z, .7, 2.2) * (.75 + .6 * seed.w);
+  float side = smoothstep(-.75, .75, p.x + p.y * -.45);
+  float front = smoothstep(1.3, -1.3, p.z);
+  vec3 tint = mix(ca, cb, side);
+  tint = mix(tint, vec3(1.), .06 + .5 * flash);
+  col = vec4(tint * (.20 + .62 * front) * (1. + level * .5 + flash), 0.);
+}`;
+const FS = `
+precision highp float; varying vec4 col;
+void main() { float d = length(gl_PointCoord - .5); vec3 c = min(col.rgb * smoothstep(.5, .12, d), 1.);
+  gl_FragColor = vec4(c, max(c.r, max(c.g, c.b))); }`;
+function orbError(why) { console.error(why); $("words").textContent = "The orb can't be drawn: " + why; $("words").classList.add("show"); }
+let U = {}, orbBuf, starBuf, loc;
+function setupGL() {
+  const prog = gl.createProgram();
+  [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]].forEach(([type, src]) => {
+    const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) orbError(gl.getShaderInfoLog(sh));
+    gl.attachShader(prog, sh);
+  });
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) orbError(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  ["time", "flow", "spread", "turn", "level", "flash", "px", "star", "res", "ca", "cb"].forEach((n) => U[n] = gl.getUniformLocation(prog, n));
+  loc = gl.getAttribLocation(prog, "seed"); gl.enableVertexAttribArray(loc);
+  const a = new Float32Array(N * 4), g = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < N; i++) {
+    const y = 1 - 2 * (i + .5) / N, r = Math.sqrt(1 - y * y);
+    a.set([Math.cos(i * g) * r, y, Math.sin(i * g) * r, Math.random()], i * 4);
+  }
+  const s = new Float32Array(STARS * 4);
+  for (let i = 0; i < STARS; i++) s.set([Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random(), Math.random()], i * 4);
+  const buf = (d) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); return b; };
+  orbBuf = buf(a); starBuf = buf(s);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+}
+const now = { spread: .05, spin: .1, flow: .2, a: [1, .7, .5], b: [.4, .85, .9] };
+let time = 0, turn = 0, flow = 0, last = 0;
+// ---------- the waves behind the orb while Louie talks ----------
+let voice = null, talk = 0, tick = 0;
+const past = new Array(60).fill(0), wv = $("waves"), wc = wv.getContext("2d");
+const LINES = 7;
+function loudness() {                        // how loud his voice is right now, from the sentence being played
+  if (voice) {
+    const i = (performance.now() - voice.from) / 1000 / voice.step, k = Math.floor(i), a = voice.shape;
+    if (i < 0) return 0;
+    if (k < a.length) return a[k] + ((a[k + 1] || 0) - a[k]) * (i - k);
+    if (i * voice.step < a.length * voice.step + 1) return 0;
+  }
+  return .3 + .4 * Math.abs(Math.sin(time * 6.1) * Math.sin(time * 2.3 + 1));      // voices that can't be measured (the Mac's own)
+}
+function waves() {
+  if (talk < .01) { if (wv.dataset.on) { wc.clearRect(0, 0, wv.width, wv.height); wv.dataset.on = ""; } return; }
+  wv.dataset.on = "1";
+  const d = Math.min(1.5, devicePixelRatio || 1, 1700 / innerHeight), w = Math.round(innerWidth * d), h = Math.round(innerHeight * .6 * d);
+  if (wv.width !== w || wv.height !== h) { wv.width = w; wv.height = h; }
+  wc.clearRect(0, 0, w, h); wc.globalCompositeOperation = "lighter"; wc.lineJoin = "round";
+  const rgb = (c, a) => `rgba(${c.map((v) => Math.round(v * 255)).join()},${a})`, g = wc.createLinearGradient(0, 0, w, 0);
+  g.addColorStop(.23, rgb(now.a, 0)); g.addColorStop(.33, rgb(now.a, .9)); g.addColorStop(.5, "rgba(235,245,255,1)"); g.addColorStop(.67, rgb(now.b, .9)); g.addColorStop(document.body.classList.contains("listed") ? .71 : .765, rgb(now.b, 0));
+  wc.strokeStyle = g;
+  const px = h / 540, n = 320;
+  for (let i = 0; i < LINES; i++) {
+    const q = i / (LINES - 1), size = 1 - q * 1.5, k = 11 + i * 1.1, path = new Path2D();
+    for (let j = 0; j <= n; j++) {
+      const u = j / n * 2 - 1, far = Math.sqrt(u * u + .003) * 40, f = Math.floor(far), loud = past[f] + (past[f + 1] - past[f]) * (far - f);   // each sound starts in the middle and runs outwards
+      const taper = (1 - u * u) ** 1.5, y = Math.sin(u * k + time * (2.1 + i * .17) + i * .5) * .62 + Math.sin(u * k * 2.3 - time * (3.4 - i * .2) + i * 1.3) * .38;
+      path[j ? "lineTo" : "moveTo"](j / n * w, h / 2 + y * size * taper * (.03 + .85 * loud) * h * .5);
+    }
+    const seen = talk * (i ? .5 - q * .3 : .95);
+    wc.globalAlpha = seen * .10; wc.lineWidth = 7 * px; wc.stroke(path);       // soft glow
+    wc.globalAlpha = seen; wc.lineWidth = (i ? 1 : 1.5) * px; wc.stroke(path);
+  }
+  wc.globalAlpha = 1;
+}
+function step(dt) {
+  const m = MOODS[!online ? "off" : checking ? "check" : state], k = 1 - Math.exp(-dt * 2.4);
+  for (const q of ["spread", "spin", "flow"]) now[q] += (m[q] - now[q]) * k;
+  for (const q of ["a", "b"]) for (let i = 0; i < 3; i++) now[q][i] += (m[q][i] - now[q][i]) * k;
+  time += dt; turn += now.spin * dt; flow += now.flow * dt;
+  if (state === "speaking") levelGoal = loudness();
+  else if (state !== "listening") levelGoal = 0;
+  level += (levelGoal - level) * (1 - Math.exp(-dt * (state === "speaking" ? 18 : 10)));
+  talk += ((online && state === "speaking" ? 1 : 0) - talk) * (1 - Math.exp(-dt * (state === "speaking" ? 6 : 3)));
+  for (tick += dt; tick > 1 / 60; tick -= 1 / 60) { past.unshift(level); past.length = 60; }
+  flash *= Math.exp(-dt * 2.2);
+}
+function draw() {
+  waves();
+  const d = Math.min(2, devicePixelRatio || 1, 2160 / innerHeight), w = Math.round(innerWidth * d), h = Math.round(innerHeight * d);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.uniform1f(U.time, time); gl.uniform1f(U.flow, flow); gl.uniform1f(U.spread, now.spread); gl.uniform1f(U.turn, turn);
+  gl.uniform1f(U.level, level); gl.uniform1f(U.flash, flash); gl.uniform1f(U.px, Math.max(1, h / 900));
+  gl.uniform2f(U.res, w, h); gl.uniform3fv(U.ca, now.a); gl.uniform3fv(U.cb, now.b);
+  [[starBuf, STARS, 1], [orbBuf, N, 0]].forEach(([b, n, star]) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 0, 0);
+    gl.uniform1f(U.star, star); gl.drawArrays(gl.POINTS, 0, n);
+  });
+}
+function frame(ms) {
+  if (!window.HOLD) { step(Math.min(.05, (ms - last) / 1000 || 0)); draw(); }
+  last = ms; requestAnimationFrame(frame);
+}
+if (gl) { setupGL(); requestAnimationFrame(frame);
+  cv.addEventListener("webglcontextlost", (e) => e.preventDefault());
+  cv.addEventListener("webglcontextrestored", setupGL); }
+else orbError("this window has no 3D graphics");
+
+const TEXT = .8;                             // text size: 1 = the old size, smaller = smaller. The icons don't follow it
+const fitText = () => {
+  const k = 10 * Math.max(.8, Math.min(2.4, innerHeight / 900, innerWidth / 1440)), root = document.documentElement.style;
+  root.setProperty("--k", k.toFixed(2) + "px"); root.fontSize = Math.max(8, k * TEXT).toFixed(2) + "px";      // never too small to read on a small screen
+};
+fitText(); addEventListener("resize", fitText);
+clock(); setInterval(clock, 1000); info(); setInterval(info, 300000); dock(); setInterval(dock, 15000); team(); pill(); connect();
+</script>
+</body>
+</html>

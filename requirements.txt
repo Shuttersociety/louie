@@ -1,0 +1,9 @@
+anthropic==2.20.0
+numpy==2.5.5
+rumps==0.4.0
+sounddevice==0.5.6
+pywebview==6.2.1
+sherpa-onnx==2.0.4
+kokoro-onnx==0.6.1
+onnxruntime==1.29.0
+cloudpickle

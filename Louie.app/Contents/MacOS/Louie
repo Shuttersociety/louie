@@ -1,0 +1,4 @@
+#!/bin/zsh
+# Starts Louie, or restarts him if he's already running.
+HERE="${0:A:h:h:h:h}"
+launchctl kickstart -k "gui/$(id -u)/com.louie.assistant" 2>/dev/null || "$HERE/autostart.sh" on

@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Louie</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: transparent; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #e8f3f8; -webkit-user-select: none; }
+  #scene { position: absolute; left: 0; top: 0; display: block; }
+  /* buttons and the type box only show when the mouse is over Louie's office */
+  .ctrl { position: absolute; top: 4px; right: 6px; display: flex; gap: 5px; opacity: 0; transition: opacity .25s; z-index: 5; }
+  body:hover .ctrl { opacity: 1; }
+  .btn { width: 20px; height: 20px; border-radius: 50%; background: rgba(10,18,30,.8); color: #cfe9f5; font-size: 11px;
+    display: flex; align-items: center; justify-content: center; cursor: pointer; border: 1px solid rgba(120,200,255,.3); }
+  .btn:hover { color: #fff; border-color: rgba(120,200,255,.85); }
+  #close:hover { color: #ff8a95; border-color: #ff8a95; }
+  body.mini #minimize, body:not(.mini) #expand { display: none; }
+  form { position: absolute; left: 16px; right: 16px; bottom: 4px; opacity: 0; transition: opacity .25s; z-index: 5; }
+  body:hover form, form:focus-within { opacity: 1; }
+  body.mini form { display: none; }
+  #input { display: block; resize: none; overflow-y: hidden; line-height: 1.35; max-height: 120px; white-space: pre-wrap; overflow-wrap: anywhere;
+    width: 100%; background: rgba(10,18,30,.85); border: 1px solid rgba(120,200,255,.35); border-radius: 16px;
+    color: #e8f3f8; padding: 7px 14px; font: inherit; font-size: 12.5px; outline: none; }
+  #input:focus { border-color: rgba(120,200,255,.8); }
+  #input::placeholder { color: rgba(207,233,245,.4); }
+  /* floating Louie: the typing box sits on his left, level with his body, only while you hover or type */
+  body.float form { left: 330px; right: auto; width: 200px; top: 124px; bottom: auto; }   /* on his right, at eye level */
+  /* speech bubble above Louie's head */
+  #bubble { position: absolute; left: 50%; bottom: 196px; transform: translateX(-50%) translateY(6px); width: max-content; max-width: 230px;
+    padding: 7px 10px; border-radius: 12px; font-size: 10.5px; line-height: 1.4; z-index: 4;
+    background: rgba(8,14,24,.9); border: 1px solid var(--accent, #39d0ff); box-shadow: 0 0 14px rgba(57,208,255,.25);
+    opacity: 0; transition: opacity .35s, transform .35s; pointer-events: none;
+    display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+  #bubble.show { opacity: 1; transform: translateX(-50%); }
+  #bubble .who { font-size: 8px; letter-spacing: .2em; opacity: .6; margin-right: 6px; }
+  #bubble.you { border-color: rgba(255,255,255,.5); box-shadow: none; }
+  body.mini #bubble { display: none; }
+  body.flying .ctrl, body.flying form { display: none; }
+  /* floating Louie: he sits at the right of the window, his bubble on his left, pointing at him */
+  body.float #scene { left: auto; right: 200px; }
+  body.float.mini #scene { right: 0; }
+  body.float #bubble { left: auto; right: 360px; top: 140px; bottom: auto; max-width: 205px; overflow: visible;
+    transform: translateY(-50%) translateX(8px); -webkit-line-clamp: unset; display: block; max-height: 150px; }
+  body.float #bubble.show { transform: translateY(-50%); }
+  /* just the words, no box: floating text with a soft shadow so it reads on any wallpaper */
+  body.float #bubble, body.float #bubble.you { background: none; border: none; box-shadow: none; padding: 0 4px;
+    font-size: 14.5px; line-height: 1.32; font-weight: 500; letter-spacing: -.01em; color: #fff; text-align: right;
+    text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.8), 0 0 16px rgba(0,0,0,.5); }
+  body.float #bubble::before { display: none; }
+  body.float #bubble .who { display: none; }      /* no "LOUIE" / "YOU" label */
+  #bubble .txt { overflow: hidden; overflow-wrap: anywhere; }
+  body.float #bubble .txt { max-height: 186px; padding: 8px 10px; margin: -8px -10px;
+    -webkit-mask-image: linear-gradient(#000 0, #000 calc(100% - 10px), transparent); }
+  body.float #bubble.long { font-size: 12.5px; line-height: 1.34; }
+  body.float #bubble::before { content: ""; position: absolute; right: -7px; top: 50%; margin-top: -6px;
+    border: 6px solid transparent; border-left-color: var(--accent, #39d0ff); border-right: 0; }
+  body.float #bubble.you::before { border-left-color: rgba(255,255,255,.5); }
+  /* the orb is wider than Louie: words and typing box keep clear of it */
+  body.orb form { left: 368px; width: 194px; }
+  body.orb #bubble { right: 382px; max-width: 184px; }
+  /* notch mode, opened by clicking Louie: just the typing box, no Louie */
+  body.chat #scene { display: none; }
+  body.chat .ctrl { display: none; }
+  body.chat form { display: block; opacity: 1; left: 10px; right: 10px; top: 10px; bottom: auto; width: auto; }
+</style>
+</head>
+<body>
+<canvas id="scene" class="pywebview-drag-region"></canvas>
+<div id="bubble"></div>
+<div class="ctrl">
+  <div class="btn" id="expand" title="Bigger">＋</div>
+  <div class="btn" id="minimize" title="Smaller">–</div>
+  <div class="btn" id="close" title="Hide">✕</div>
+</div>
+<form id="form" autocomplete="off"><textarea id="input" rows="1" placeholder="Type to Louie…" maxlength="500"></textarea></form>
+<script>
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+const COLORS = { idle: [57,208,255], listening: [61,255,176], thinking: [255,193,77], working: [255,138,61],
+                 speaking: [127,233,255], error: [255,77,94], off: [107,122,144] };
+const MOOD = { idle: "chill", listening: "all ears", thinking: "hmm", working: "on it", speaking: "chatty", error: "oops", off: "asleep" };
+const VILLAIN = false;              // darker, sterner look: iron head, red eyes, frown, deep green cloak
+if (VILLAIN) { COLORS.idle = [255, 54, 44]; COLORS.speaking = [255, 96, 70]; }
+let state = "idle", detail = "", level = 0, target = 0, color = COLORS.idle.slice(), online = false;
+
+// ---- live updates from Louie ----
+function connect() {
+  const es = new EventSource("/events?token=" + encodeURIComponent(TOKEN));
+  es.onopen = () => { online = true; };
+  es.onerror = () => { online = false; };
+  es.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "state") setState(m.state, m.detail);
+    else if (m.type === "level") target = Math.min(1, m.v);
+    else if (m.type === "say") showBubble(m.role, m.text);
+    else if (m.type === "clear") hideBubble();
+  };
+}
+let flightVX = 0, lean = 0;
+let flyingNow = false, waveUntil = -1;
+function setFlight(vx, on) {          // from hud.py while he flies around
+  flightVX = vx;
+  if (flyingNow && !on) waveUntil = t + 3;   // he's just landed because you're back: wave hello
+  flyingNow = !!on;
+  document.body.classList.toggle("flying", flyingNow);
+}
+function setState(s, d) {
+  state = COLORS[s] ? s : "idle";
+  if (api()) api().set_busy(state !== "idle" && state !== "off");
+  detail = d || "";
+  document.documentElement.style.setProperty("--accent", `rgb(${COLORS[state]})`);
+}
+
+// ---- speech bubble: shows each sentence as Louie says it ----
+const bubble = document.getElementById("bubble");
+let bubbleTimer = null;
+function showBubble(role, text) {
+  bubble.className = role === "you" ? "you show" : "show";
+  bubble.classList.toggle("long", text.length > 140);
+  bubble.innerHTML = `<span class="who">${role === "you" ? "YOU" : "LOUIE"}</span><div class="txt"><div class="in"></div></div>`;
+  const box = bubble.querySelector(".txt"), inner = bubble.querySelector(".in");
+  inner.textContent = text;
+  const showFor = Math.max(5000, text.length * 90);
+  // too long for the space? scroll it up slowly while he speaks, so every word stays in view
+  requestAnimationFrame(() => {
+    const extra = inner.scrollHeight - box.clientHeight;
+    if (extra > 2) {
+      inner.style.transition = "none";
+      inner.style.transform = "translateY(0)";
+      requestAnimationFrame(() => {
+        inner.style.transition = `transform ${Math.max(1, showFor / 1000 - 3.5)}s linear 1.5s`;
+        inner.style.transform = `translateY(${-extra}px)`;
+      });
+    }
+  });
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(hideBubble, showFor);
+}
+function hideBubble() { bubble.classList.remove("show"); }
+
+// ---- typing to Louie ----
+document.getElementById("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = document.getElementById("input");
+  const text = input.value.trim(); if (!text) return;
+  input.value = ""; growInput();
+  await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json", "X-Louie-Token": TOKEN },
+                        body: JSON.stringify({ text }) });
+});
+// the typing box wraps and grows downwards as you type; Enter sends, Shift+Enter makes a new line
+const inputEl = document.getElementById("input");
+function growInput() {
+  inputEl.style.height = "auto";
+  const h = Math.min(inputEl.scrollHeight + 2, 120);
+  inputEl.style.height = h + "px";
+  inputEl.style.overflowY = inputEl.scrollHeight + 2 > 120 ? "auto" : "hidden";
+}
+inputEl.addEventListener("input", growInput);
+inputEl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    document.getElementById("form").requestSubmit();
+  }
+});
+const api = () => window.pywebview && window.pywebview.api;
+document.getElementById("close").addEventListener("click", () => api() && api().hide());
+function setMini(on) {
+  document.body.classList.toggle("mini", on);
+  setScale(on ? 0.5 : 1);
+  if (api()) api().set_mini(on);
+}
+document.getElementById("minimize").addEventListener("click", () => setMini(true));
+// notch mode: click Louie to type; click away or press Escape to hide the box again
+async function openChat() {
+  if (!document.body.classList.contains("mini") || document.body.classList.contains("chat")) return;
+  const ok = api() ? await api().set_chat(true) : false;
+  if (ok) { document.body.classList.add("chat"); touchChat(); setTimeout(() => document.getElementById("input").focus(), 60); }
+}
+function closeChat() {
+  if (!document.body.classList.contains("chat")) return;
+  document.body.classList.remove("chat");
+  if (api()) api().set_chat(false);
+}
+document.getElementById("scene").addEventListener("click", openChat);
+// stays open while you type; closes on Escape or after 20 seconds with nothing typed
+let chatIdle = 0;
+function touchChat() { chatIdle = Date.now(); }
+document.getElementById("input").addEventListener("input", touchChat);
+document.getElementById("input").addEventListener("keydown", (e) => { touchChat(); if (e.key === "Escape") closeChat(); });
+document.getElementById("form").addEventListener("submit", touchChat);
+setInterval(() => { if (document.body.classList.contains("chat") && Date.now() - chatIdle > 20000) closeChat(); }, 1000);
+document.getElementById("expand").addEventListener("click", () => setMini(false));
+
+// ---- the office (isometric) ----
+const cv = document.getElementById("scene"), ctx = cv.getContext("2d");
+// "float": just Louie, hovering on the desktop.  "office": Louie in his little room.
+const MODE = "float";
+if (MODE === "float") document.body.classList.add("float");
+const dpr = window.devicePixelRatio || 1, W = MODE === "float" ? 190 : 300, H = MODE === "float" ? 260 : 330;
+let SC = 1;
+function setScale(s) {
+  SC = s; cv.width = W * s * dpr; cv.height = H * s * dpr;
+  cv.style.width = W * s + "px"; cv.style.height = H * s + "px";
+}
+setScale(1);
+
+// the room is turned so its back corner sits in the corner of the screen and it opens towards the left
+const L = 150, WH = 135, T = 8, OY = 155, YAW = 57 * Math.PI / 180, SCL = 1.2247, TILT = 0.577;
+const EX = [SCL * Math.cos(YAW), SCL * TILT * Math.sin(YAW)];    // where one step along x goes on screen
+const EY = [-SCL * Math.sin(YAW), SCL * TILT * Math.cos(YAW)];   // ... and along y
+const OX = 299 - L * EX[0] + T * EY[0];                          // the right wall's outer edge touches the right side
+const P = (x, y, z) => [OX + x * EX[0] + y * EY[0], OY + x * EX[1] + y * EY[1] - z];
+function plane(a, b, c, d, e, f) { const k = SC * dpr; ctx.setTransform(k * a, k * b, k * c, k * d, k * e, k * f); }
+const flat = () => plane(1, 0, 0, 1, 0, 0);
+const onRightWall = () => plane(EX[0], EX[1], 0, 1, OX, OY - WH);                                 // (u along the wall, v down from the ceiling)
+const onLeftWall = () => plane(-EY[0], -EY[1], 0, 1, OX + L * EY[0], OY + L * EY[1] - WH);         // u runs from the front edge to the back corner
+const onFloor = (z = 0) => plane(EX[0], EX[1], EY[0], EY[1], OX, OY - z);
+const onFaceY = (y) => plane(EX[0], EX[1], 0, -1, OX + y * EY[0], OY + y * EY[1]);                // a face that looks down-left, (x, z)
+
+let t = 0;
+const rgbs = () => color.map(Math.round).join(",");
+const A = (a) => `rgba(${rgbs()},${a})`;
+function poly(pts, fill) {
+  ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+}
+function lin(p0, p1, stops) {
+  const g = ctx.createLinearGradient(p0[0], p0[1], p1[0], p1[1]); stops.forEach(([o, c]) => g.addColorStop(o, c)); return g;
+}
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function box(x0, x1, y0, y1, z0, z1, top, left, right) {
+  poly([P(x0, y1, z1), P(x1, y1, z1), P(x1, y1, z0), P(x0, y1, z0)], left);
+  poly([P(x1, y0, z1), P(x1, y1, z1), P(x1, y1, z0), P(x1, y0, z0)], right);
+  poly([P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1)], top);
+}
+function heart(x, y, s) {
+  ctx.beginPath(); ctx.moveTo(x, y + s * 0.9);
+  ctx.bezierCurveTo(x - s * 1.4, y, x - s * 0.9, y - s * 1.1, x, y - s * 0.35);
+  ctx.bezierCurveTo(x + s * 0.9, y - s * 1.1, x + s * 1.4, y, x, y + s * 0.9); ctx.fill();
+}
+function glow(c, b) { ctx.shadowColor = c; ctx.shadowBlur = b * SC * dpr; }
+function noGlow() { ctx.shadowBlur = 0; }
+
+function drawRoom() {
+  flat();
+  // the base slab
+  const D = 14;
+  poly([P(0, L, 0), P(L, L, 0), P(L, L, -D), P(0, L, -D)], "#24324b");
+  poly([P(L, 0, 0), P(L, L, 0), P(L, L, -D), P(L, 0, -D)], "#18233a");
+  ctx.strokeStyle = "rgba(160,200,255,.3)"; ctx.lineWidth = 1;
+  ctx.beginPath(); [P(0, L, 0), P(L, L, 0), P(L, 0, 0)].forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.stroke();
+  for (let i = 1; i < 6; i++) {                         // little warm lights along the edge
+    const a = 0.45 + 0.35 * Math.sin(t * 1.5 + i);
+    ctx.fillStyle = `rgba(255,214,140,${a})`; glow("rgba(255,214,140,.9)", 5);
+    [P(i * L / 6, L, -D / 2), P(L, i * L / 6, -D / 2)].forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 1.4, 0, 7); ctx.fill(); });
+  }
+  noGlow();
+  // floor tiles with glowing seams
+  onFloor();
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+    const g = ctx.createLinearGradient(0, 0, L, L); g.addColorStop(0, "#26334d"); g.addColorStop(1, "#172136");
+    ctx.fillStyle = g; ctx.fillRect(i * 75 + 1, j * 75 + 1, 73, 73);
+  }
+  ctx.strokeStyle = A(0.35); ctx.lineWidth = 1; glow(A(0.8), 4);
+  ctx.beginPath(); ctx.moveTo(75, 0); ctx.lineTo(75, L); ctx.moveTo(0, 75); ctx.lineTo(L, 75); ctx.stroke(); noGlow();
+  const fl = ctx.createRadialGradient(105, 30, 0, 105, 30, 95);  // the monitor lights up the floor
+  fl.addColorStop(0, A(0.16 + level * 0.1)); fl.addColorStop(1, A(0));
+  ctx.fillStyle = fl; ctx.fillRect(0, 0, L, L);
+
+  // walls
+  flat();
+  poly([P(0, 0, 0), P(0, L, 0), P(0, L, WH), P(0, 0, WH)], lin(P(0, L, 0), P(0, 0, WH), [[0, "#bcc4d1"], [1, "#dde2ea"]]));
+  poly([P(0, 0, 0), P(L, 0, 0), P(L, 0, WH), P(0, 0, WH)], lin(P(L, 0, 0), P(0, 0, WH), [[0, "#e8ecf2"], [1, "#d2d8e1"]]));
+  [onLeftWall, onRightWall].forEach((wall) => {
+    wall();
+    ctx.strokeStyle = "rgba(20,30,50,.08)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(50, 17); ctx.lineTo(50, WH); ctx.moveTo(100, 17); ctx.lineTo(100, WH);
+    ctx.moveTo(0, 76); ctx.lineTo(L, 76); ctx.stroke();
+    const sh = ctx.createLinearGradient(0, WH - 16, 0, WH); sh.addColorStop(0, "rgba(10,20,40,0)"); sh.addColorStop(1, "rgba(10,20,40,.18)");
+    ctx.fillStyle = sh; ctx.fillRect(0, WH - 16, L, 16);
+    const tr = ctx.createLinearGradient(0, 0, 0, 17); tr.addColorStop(0, "#34445f"); tr.addColorStop(1, "#212c42");
+    ctx.fillStyle = tr; ctx.fillRect(0, 0, L, 17);
+    ctx.fillStyle = "rgba(255,255,255,.08)"; ctx.fillRect(0, 16, L, 1);
+  });
+  // the corner where the walls meet
+  flat(); ctx.strokeStyle = "rgba(20,30,50,.12)"; ctx.beginPath(); ctx.moveTo(...P(0, 0, 0)); ctx.lineTo(...P(0, 0, WH - 17)); ctx.stroke();
+
+  // hearts on the trim (they beat when Louie talks)
+  onRightWall();
+  const beat = 1 + (state === "speaking" ? level * 0.25 : 0.06 * Math.max(0, Math.sin(t * 2.4)));
+  ctx.fillStyle = "#ff4d63"; glow("rgba(255,77,99,.9)", 7);
+  [94, 107, 120, 133].forEach((u) => heart(u, 8.5, 4.4 * beat));
+  noGlow();
+
+  // left wall: neon sign and Louie's status, written like code
+  onLeftWall();
+  ctx.font = 'bold 13px "SF Mono", Menlo, monospace';
+  ctx.fillStyle = "#ffb3e0"; glow("rgba(255,110,200,.95)", 9);
+  ctx.fillText("<louie/>", 24, 40);
+  const hhmm = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const lines = ["me {", `  mood: ${MOOD[state]};`, `  now: ${state};`, `  time: ${hhmm};`, "}"];
+  ctx.font = '8.5px "SF Mono", Menlo, monospace';
+  ctx.fillStyle = A(0.95); glow(A(0.85), 6);
+  lines.forEach((s, i) => ctx.fillText(s, 18, 60 + i * 11.5));
+  if (Math.floor(t * 2) % 2) ctx.fillRect(18 + ctx.measureText("}").width + 3, 60 + 4 * 11.5 - 7, 4, 8);  // cursor
+  noGlow();
+
+  // right wall: the monitor
+  onRightWall();
+  const mx = 60, my = 32, mw = 84, mh = 60;
+  glow(A(0.55 + level * 0.3), 16); ctx.fillStyle = "#2a3850"; rr(mx, my, mw, mh, 6); ctx.fill(); noGlow();
+  ctx.fillStyle = "#3d4d69"; rr(mx, my, mw, 3, 2); ctx.fill();
+  const scr = ctx.createLinearGradient(0, my, 0, my + mh); scr.addColorStop(0, "#0b1828"); scr.addColorStop(1, "#050a12");
+  ctx.fillStyle = scr; rr(mx + 4, my + 4, mw - 8, mh - 8, 4); ctx.fill();
+  ctx.save(); rr(mx + 4, my + 4, mw - 8, mh - 8, 4); ctx.clip();
+  drawScreen(mx + 4, my + 4, mw - 8, mh - 8);
+  ctx.restore();
+  ctx.fillStyle = "rgba(255,255,255,.05)"; ctx.beginPath();
+  ctx.moveTo(mx + 6, my + 6); ctx.lineTo(mx + 30, my + 6); ctx.lineTo(mx + 14, my + mh - 6); ctx.lineTo(mx + 6, my + mh - 6); ctx.fill();
+
+  // the walls' thickness and the top caps
+  flat();
+  poly([P(0, L, 0), P(-T, L, 0), P(-T, L, WH), P(0, L, WH)], "#b3bccb");
+  poly([P(L, 0, 0), P(L, -T, 0), P(L, -T, WH), P(L, 0, WH)], "#c6cdd8");
+  poly([P(0, L, WH - 17), P(-T, L, WH - 17), P(-T, L, WH), P(0, L, WH)], "#26324a");
+  poly([P(L, 0, WH - 17), P(L, -T, WH - 17), P(L, -T, WH), P(L, 0, WH)], "#1d2840");
+  poly([P(-T, -T, WH), P(L, -T, WH), P(L, 0, WH), P(0, 0, WH), P(0, L, WH), P(-T, L, WH)], "#3d4f70");
+}
+
+function drawScreen(x, y, w, h) {
+  const cx = x + w / 2;
+  ctx.textAlign = "center";
+  if (!online) {
+    ctx.fillStyle = "rgba(255,138,149,.8)"; ctx.font = 'bold 8px "SF Mono", Menlo, monospace';
+    ctx.fillText("OFFLINE", cx, y + h / 2 + 3);
+  } else if (state === "speaking" || state === "listening") {
+    ctx.fillStyle = A(0.95); glow(A(0.9), 5);        // sound bars
+    const n = 11;
+    for (let i = 0; i < n; i++) {
+      const v = 0.15 + level * (0.5 + 0.5 * Math.abs(Math.sin(t * 7 + i * 1.7) * Math.cos(t * 3 + i)));
+      const bh = Math.max(2, v * (h - 18));
+      rr(x + 8 + i * ((w - 16) / n), y + h / 2 - bh / 2 - 2, 3, bh, 1.5); ctx.fill();
+    }
+    noGlow(); ctx.font = '5.5px "SF Mono", Menlo, monospace'; ctx.fillStyle = A(0.7);
+    ctx.fillText(state === "speaking" ? "TALKING" : "LISTENING", cx, y + h - 4);
+  } else if (state === "thinking" || state === "working") {
+    ctx.fillStyle = A(0.95); glow(A(0.9), 5);
+    ctx.font = 'bold 8px "SF Mono", Menlo, monospace';
+    ctx.fillText(state === "thinking" ? "THINKING" : "WORKING", cx, y + h / 2 - 4);
+    for (let i = 0; i < 3; i++) {
+      ctx.globalAlpha = 0.3 + 0.7 * Math.max(0, Math.sin(t * 6 - i * 0.9));
+      ctx.beginPath(); ctx.arc(cx - 8 + i * 8, y + h / 2 + 7, 2, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1; noGlow();
+    if (detail) { ctx.font = '5px "SF Mono", Menlo, monospace'; ctx.fillStyle = A(0.6);
+      ctx.fillText(detail.length > 26 ? detail.slice(0, 25) + "…" : detail, cx, y + h - 4); }
+  } else {
+    // idle: Louie's wordmark, a tiny face and the clock
+    ctx.font = 'bold 13px "SF Pro Rounded", -apple-system, sans-serif';
+    ctx.fillStyle = "#f2f7fb"; glow(A(0.7), 6);
+    ctx.textAlign = "left"; ctx.fillText("louie", x + 8, y + 26); noGlow();
+    const fx = x + w - 20, fy = y + 14;
+    ctx.fillStyle = "#e9eef4"; rr(fx, fy, 13, 11, 4); ctx.fill();
+    ctx.fillStyle = "#0b1626"; rr(fx + 2, fy + 2, 9, 7, 2.5); ctx.fill();
+    ctx.fillStyle = A(1); ctx.fillRect(fx + 3.5, fy + 4, 2, 2.6); ctx.fillRect(fx + 7.5, fy + 4, 2, 2.6);
+    ctx.fillStyle = "#ffd76a"; glow("rgba(255,215,106,.9)", 4);
+    const tw = 1.2 + 0.6 * Math.sin(t * 3);
+    ctx.beginPath(); ctx.arc(fx - 2, fy - 1, tw, 0, 7); ctx.fill(); noGlow();
+    ctx.textAlign = "center"; ctx.font = '6px "SF Mono", Menlo, monospace'; ctx.fillStyle = A(0.75);
+    const d = new Date();
+    ctx.fillText(d.toLocaleDateString([], { weekday: "short", day: "numeric" }).toUpperCase() + "  ·  " +
+                 d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), cx, y + h - 7);
+  }
+  ctx.textAlign = "left";
+}
+
+function drawDesk() {
+  flat();
+  box(68, 140, 0, 26, 0, 34, "#f2f4f8", "#d8dde5", "#bfc6d2");
+  onFaceY(26);                                          // a cut-out under the desk
+  ctx.fillStyle = "#9aa3b3"; rr(80, 2, 48, 22, [10, 10, 0, 0]); ctx.fill();
+  flat();
+  box(82, 128, 5, 20, 34, 37, "#2b3850", "#1c2639", "#18202f");   // keyboard
+  onFloor(37);
+  const typing = state === "thinking" || state === "working";
+  for (let kx = 85; kx < 126; kx += 4.6) for (let ky = 7.5; ky < 19; ky += 3.6) {
+    ctx.fillStyle = typing && Math.random() < 0.18 ? A(1) : "rgba(150,210,255,.35)";
+    ctx.fillRect(kx, ky, 3, 2.2);
+  }
+}
+
+// ---- Louie himself: a little butler robot (original design) ----
+const eyes = { blink: 0, nextBlink: 2, lookX: 0, lookY: 0, goalX: 0, goalY: 0, nextLook: 1 };
+function drawRobot(fx, fy, sc, floating) {
+  if (t > eyes.nextBlink) { eyes.blink = 1; eyes.nextBlink = t + 2.5 + Math.random() * 3.5; }
+  eyes.blink = Math.max(0, eyes.blink - 0.12);
+  if (t > eyes.nextLook) {
+    if (state === "thinking" || state === "working") { eyes.goalX = 7; eyes.goalY = -3; }     // looks at his monitor
+    else if (state === "listening" || state === "speaking") { eyes.goalX = 0; eyes.goalY = 0; }
+    else { eyes.goalX = (Math.random() - 0.5) * 10; eyes.goalY = (Math.random() - 0.5) * 4; }
+    eyes.nextLook = t + 1.5 + Math.random() * 2.5;
+  }
+  eyes.lookX += (eyes.goalX - eyes.lookX) * 0.08; eyes.lookY += (eyes.goalY - eyes.lookY) * 0.08;
+
+  const bob = Math.sin(t * 1.6) * 1.2 + (state === "speaking" ? Math.sin(t * 9) * 0.7 : 0);
+  const tilt = state === "thinking" || state === "working" ? 0.08 + Math.sin(t * 1.2) * 0.04
+             : state === "listening" ? -0.06 : Math.sin(t * 0.7) * 0.025;
+  flat();
+  ctx.save(); ctx.translate(fx, fy); ctx.scale(sc, sc);
+  if (floating) {
+    ctx.rotate(Math.sin(t * 0.9) * 0.04);
+    // little hover jets under his feet
+    const fl = 0.55 + 0.25 * Math.sin(t * 23) + level * 0.3;
+    [-8.5, 8.5].forEach((x) => {
+      const g = ctx.createRadialGradient(x, 4, 0, x, 4, 9 + fl * 4);
+      g.addColorStop(0, A(0.9 * fl)); g.addColorStop(1, A(0));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, 5, 6, 8 + fl * 4, 0, 0, 7); ctx.fill();
+    });
+  } else {
+    const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 30); sg.addColorStop(0, "rgba(0,0,0,.45)"); sg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(0, 0, 30, 10, 0, 0, 7); ctx.fill();
+  }
+  // legs and feet
+  ctx.fillStyle = "#3a4558"; rr(-13, -15, 9, 14, 4); ctx.fill(); rr(4, -15, 9, 14, 4); ctx.fill();
+  ctx.fillStyle = "#56627a"; rr(-15, -5, 13, 6, 3); ctx.fill(); rr(2, -5, 13, 6, 3); ctx.fill();
+  ctx.translate(0, bob);
+  // arms
+  const wave = state === "speaking" ? Math.sin(t * 6) * 0.35 : state === "listening" ? 0.15 : Math.sin(t * 1.3) * 0.06;
+  ctx.fillStyle = "#dfe4ec";
+  ctx.save(); ctx.translate(-20, -40); ctx.rotate(0.28 + wave); rr(-7, 0, 7, 19, 3.5); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.translate(20, -40); ctx.rotate(-0.28 - (state === "speaking" ? wave * 0.6 : 0)); rr(0, 0, 7, 19, 3.5); ctx.fill(); ctx.restore();
+  // body
+  const bg = ctx.createLinearGradient(0, -46, 0, -12); bg.addColorStop(0, "#fbfcfe"); bg.addColorStop(1, "#c5ccd8");
+  ctx.fillStyle = bg; rr(-21, -46, 42, 34, 12); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.7)"; rr(-15, -43, 14, 4, 2); ctx.fill();
+  // bow tie, because he's a butler
+  ctx.fillStyle = "#24304a";
+  ctx.beginPath(); ctx.moveTo(0, -40); ctx.lineTo(-9, -45); ctx.lineTo(-9, -35); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, -40); ctx.lineTo(9, -45); ctx.lineTo(9, -35); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = A(1); glow(A(0.9), 4); ctx.beginPath(); ctx.arc(0, -40, 2.4, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(11, -24, 1.8, 0, 7); ctx.fill(); noGlow();   // chest light
+  // head
+  ctx.save(); ctx.translate(0, -74); ctx.rotate(tilt);
+  ctx.strokeStyle = "#aab4c3"; ctx.lineWidth = 2; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(0, -28); ctx.quadraticCurveTo(3, -34, 0, -39); ctx.stroke();
+  const bulb = state === "thinking" || state === "working" ? 0.5 + 0.5 * Math.sin(t * 8) : 0.75 + level * 0.25;
+  ctx.fillStyle = A(bulb); glow(A(1), 8); ctx.beginPath(); ctx.arc(0, -41, 3.4, 0, 7); ctx.fill(); noGlow();
+  ctx.fillStyle = "#a9b3c2"; rr(-38, -9, 7, 18, 3.5); ctx.fill(); rr(31, -9, 7, 18, 3.5); ctx.fill();
+  const hg = ctx.createLinearGradient(0, -28, 0, 28); hg.addColorStop(0, "#ffffff"); hg.addColorStop(1, "#c9d0db");
+  ctx.fillStyle = hg; rr(-33, -28, 66, 56, 21); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.85)"; rr(-24, -25, 22, 5, 2.5); ctx.fill();
+  ctx.fillStyle = "#7d8aa0"; rr(-27, -19, 54, 39, 14); ctx.fill();                 // visor rim
+  const vg = ctx.createLinearGradient(0, -17, 0, 18); vg.addColorStop(0, "#0d1a2b"); vg.addColorStop(1, "#03070d");
+  ctx.fillStyle = vg; rr(-25, -17, 50, 35, 12); ctx.fill();
+  ctx.save(); rr(-25, -17, 50, 35, 12); ctx.clip();
+  ctx.scale(0.72, 0.72); drawFace();
+  ctx.restore();
+  ctx.fillStyle = "rgba(255,255,255,.07)"; rr(-21, -14, 20, 5, 2.5); ctx.fill();
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawFace() {
+  ctx.save(); ctx.translate(eyes.lookX, eyes.lookY);
+  ctx.fillStyle = A(1); ctx.strokeStyle = A(1); glow(A(1), 8);
+  ctx.lineWidth = 3; ctx.lineCap = "round";
+  const open = 1 - Math.min(1, eyes.blink * 1.2);
+  if (state === "error") {
+    [-13, 13].forEach(x => { ctx.beginPath(); ctx.moveTo(x - 5, -9); ctx.lineTo(x + 5, 1); ctx.moveTo(x + 5, -9); ctx.lineTo(x - 5, 1); ctx.stroke(); });
+  } else if (state === "off" || !online) {
+    [-13, 13].forEach(x => { ctx.beginPath(); ctx.moveTo(x - 6, -3); ctx.lineTo(x + 6, -3); ctx.stroke(); });
+    ctx.font = "bold 9px SF Mono, monospace"; ctx.fillText("z", 20, -10 - (t * 6 % 6));
+  } else if (t < waveUntil || (state === "idle" && open > 0.9 && Math.sin(t * 0.37) > 0.92)) {
+    [-13, 13].forEach(x => { ctx.beginPath(); ctx.moveTo(x - 6, -2); ctx.lineTo(x, -8); ctx.lineTo(x + 6, -2); ctx.stroke(); });
+  } else {
+    const eh = (state === "listening" ? 19 : 15) * Math.max(0.12, open), ew = state === "listening" ? 12 : 10;
+    [-13, 13].forEach(x => { rr(x - ew / 2, -4 - eh / 2, ew, eh, ew / 2); ctx.fill(); });
+    if (open > 0.5) {
+      ctx.fillStyle = "rgba(255,255,255,.85)"; noGlow();
+      [-13, 13].forEach(x => { ctx.beginPath(); ctx.arc(x + 2, -4 - eh / 4, 1.6, 0, 7); ctx.fill(); });
+      ctx.fillStyle = A(1); glow(A(1), 8);
+    }
+  }
+  if (VILLAIN && state !== "off" && online && !(t < waveUntil)) {      // stern, angled brows
+    ctx.lineWidth = 2.6;
+    [-1, 1].forEach((sd) => { ctx.beginPath(); ctx.moveTo(sd * 20, -17); ctx.lineTo(sd * 6, -12); ctx.stroke(); });
+  }
+  ctx.lineWidth = 2.4;
+  if (state === "speaking") {
+    const mh = 2 + level * 11; rr(-7, 11 - mh / 2, 14, mh, Math.min(7, mh / 2)); ctx.fill();
+  } else if (state === "thinking" || state === "working") {
+    for (let i = 0; i < 3; i++) { ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.sin(t * 6 - i * 0.9));
+      ctx.beginPath(); ctx.arc(-7 + i * 7, 12, 1.8, 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  } else if (state === "listening") {
+    ctx.beginPath(); ctx.arc(0, 12, 3, 0, 7); ctx.stroke();
+  } else if (state !== "error" && state !== "off" && online) {
+    if (VILLAIN && !(t < waveUntil)) { ctx.beginPath(); ctx.moveTo(-7, 12); ctx.quadraticCurveTo(0, 9, 7, 12); ctx.stroke(); }
+    else { ctx.beginPath(); ctx.arc(0, 7, 7, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke(); }
+  }
+  noGlow();
+  if (!VILLAIN && online && (state === "idle" || state === "speaking" || state === "listening")) {
+    ctx.fillStyle = "rgba(255,120,160,.3)";
+    [-23, 23].forEach(x => { ctx.beginPath(); ctx.ellipse(x, 7, 5, 3, 0, 0, 7); ctx.fill(); });
+  }
+  ctx.restore();
+}
+
+// ---- the small orb (menu: Orb), instead of Louie himself ----
+const ORB = new URLSearchParams(location.search).get("look") === "orb";
+const ORB_N = 2200, orb = { spread: .4, turn: 0, flow: 0, a: [255, 184, 110], b: [96, 220, 235] };
+const orbPts = Array.from({ length: ORB_N }, (_, i) => {
+  const y = 1 - 2 * (i + .5) / ORB_N, r = Math.sqrt(1 - y * y), a = i * Math.PI * (3 - Math.sqrt(5));
+  return [Math.cos(a) * r, y, Math.sin(a) * r];
+});
+function drawOrb() {
+  const cx = 95, cy = 130 + Math.sin(t * 1.4) * 3, R = 45 * (1 + level * .10);
+  const calm = state === "idle" || state === "off" || state === "listening";
+  const goal = state === "off" || !online ? .12 : state === "listening" ? .26 : calm ? .40 : state === "speaking" ? .46 : .58;
+  orb.spread += (goal - orb.spread) * .04;
+  orb.turn += (calm ? .004 : .012); orb.flow += (calm ? .005 : .012);
+  const plain = online && (state === "idle" || state === "speaking");       // amber and teal; other states show their colour
+  const ga = plain ? [255, 184, 110] : color, gb = plain ? [96, 220, 235] : color.map((v) => v * .6 + 90);
+  for (let i = 0; i < 3; i++) { orb.a[i] += (ga[i] - orb.a[i]) * .06; orb.b[i] += (gb[i] - orb.b[i]) * .06; }
+  flat();
+  const bg = ctx.createRadialGradient(cx - 14, cy - 18, 4, cx, cy, 80);      // a dark glass ball behind it, so it shows on any wallpaper
+  bg.addColorStop(0, "#18224a"); bg.addColorStop(.6, "#0b1230"); bg.addColorStop(1, "#060a1c");
+  ctx.save(); ctx.shadowColor = "rgba(4,8,22,.5)"; ctx.shadowBlur = 10 * SC * dpr;
+  ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(cx, cy, 80, 0, 7); ctx.fill(); ctx.restore();
+  ctx.strokeStyle = `rgba(${orb.b.map(Math.round).join(",")},.45)`; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(cx, cy, 79.5, 0, 7); ctx.stroke();
+  const c = Math.cos(orb.turn), s = Math.sin(orb.turn), bins = [[], [], [], [], [], []];
+  for (const q of orbPts) {
+    let x = q[0], y = q[1], z = q[2], f = 1.3, a = .26 * orb.spread;
+    for (let i = 0; i < 4; i++) {
+      const w = orb.flow + i * 1.7, X = x * f, Y = y * f, Z = z * f;
+      x += (Math.sin(Y * 1.9 + w) + Math.cos(Z * 2.3 - w * .7)) * a;
+      y += (Math.sin(Z * 2.1 + w * .8) + Math.cos(X * 1.7 + w * .5)) * a;
+      z += (Math.sin(X * 2.2 - w * .6) + Math.cos(Y * 2.0 + w * .9)) * a;
+      f *= 1.55; a *= .62;
+    }
+    const px = x * c - z * s, pz = x * s + z * c, k = 3.4 / (3.4 + pz);
+    const side = Math.max(0, Math.min(5, Math.floor((px - y * .45) * 2 + 3)));
+    bins[side].push(cx + px * R * k, cy + y * R * k, pz < 0 ? 1.15 : .75);
+  }
+  ctx.globalCompositeOperation = "lighter";
+  bins.forEach((b, n) => {
+    const m = n / 5;
+    ctx.fillStyle = `rgba(${orb.a.map((v, i) => Math.round(v + (orb.b[i] - v) * m)).join(",")},.9)`;
+    for (let i = 0; i < b.length; i += 3) ctx.fillRect(b[i], b[i + 1], b[i + 2], b[i + 2]);
+  });
+  ctx.globalCompositeOperation = "source-over";
+}
+if (ORB) document.body.classList.add("orb");
+if (ORB) document.getElementById("scene").addEventListener("dblclick", () =>      // double-click: the full-screen view
+  fetch("/open", { method: "POST", headers: { "X-Louie-Token": TOKEN } }).catch(() => {}));
+
+function drawFloater() {
+  if (ORB) return drawOrb();
+  const gx = 95, gy = 246, hover = Math.sin(t * 1.4) * 6;
+  flat();
+  // his shadow on the desktop: smaller and softer when he floats higher
+  const k = 1 - (hover + 6) / 40;
+  const sg = ctx.createRadialGradient(gx, gy, 0, gx, gy, 28 * k);
+  sg.addColorStop(0, "rgba(0,0,0,.35)"); sg.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(gx, gy, 28 * k, 7 * k, 0, 0, 7); ctx.fill();
+  drawLouie3D(gx, gy - 24 - hover, 1.1);
+}
+
+// ---- Louie in soft matte white with orange trim, wearing a Santa hat (original design) ----
+const ORANGE = ["#ffa24a", "#f07a1a", "#c85f0c"];
+function matte(cx, cy, r, light = "#fdfcf9", mid = "#ebe8e2", dark = "#c4c0b8") {
+  const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.05, cx, cy, r * 1.15);
+  g.addColorStop(0, light); g.addColorStop(0.55, mid); g.addColorStop(1, dark); return g;
+}
+function orange(x0, y0, x1, y1) {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  g.addColorStop(0, ORANGE[0]); g.addColorStop(0.6, ORANGE[1]); g.addColorStop(1, ORANGE[2]); return g;
+}
+function fluff(cx, cy, w, h, bumps, seed) {     // fluffy white fur: lots of soft, overlapping tufts
+  const g = ctx.createLinearGradient(0, cy - h / 2, 0, cy + h / 2);
+  g.addColorStop(0, "#fbfaf8"); g.addColorStop(1, "#dedad3");
+  ctx.fillStyle = g; rr(cx - w / 2, cy - h / 2, w, h, h / 2); ctx.fill();
+  const rnd = (i) => Math.sin(i * 12.9898 + seed * 78.233) * 0.5 + 0.5;
+  for (let row = 0; row < 3; row++) for (let i = 0; i < bumps; i++) {
+    const x = cx - w / 2 + 2 + (i + (row % 2) * 0.5) * ((w - 4) / bumps) + (rnd(i + row * 31) - 0.5) * 2;
+    const y = cy + (row - 1) * h * 0.36 + (rnd(i * 7 + row) - 0.5) * 2;
+    const r = h * (0.24 + 0.1 * rnd(i * 3 + row * 5));
+    const tg = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, 0, x, y, r);
+    tg.addColorStop(0, "#ffffff"); tg.addColorStop(1, row === 2 ? "#dcd7cf" : "#ebe7e1");
+    ctx.fillStyle = tg; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = "rgba(255,255,255,.55)";        // fine hairs on top
+  for (let i = 0; i < bumps * 3; i++) {
+    const x = cx - w / 2 + 3 + rnd(i * 13) * (w - 6), y = cy - h * 0.45 + rnd(i * 17) * h * 0.9;
+    ctx.beginPath(); ctx.arc(x, y, 0.6, 0, 7); ctx.fill();
+  }
+}
+function pompom(x, y, r) {
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, 0, x, y, r * 1.1);
+  g.addColorStop(0, "#ffffff"); g.addColorStop(0.7, "#ece9e4"); g.addColorStop(1, "#cfcac2");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2;
+    ctx.fillStyle = i < 5 ? "#d9d5ce" : "#ffffff";
+    ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.85, r * 0.32, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 0.8, 0, 7); ctx.fill();
+}
+
+function drawSantaLouie(fx, fy, sc) {
+  if (t > eyes.nextBlink) { eyes.blink = 1; eyes.nextBlink = t + 2.5 + Math.random() * 3.5; }
+  eyes.blink = Math.max(0, eyes.blink - 0.12);
+  if (t > eyes.nextLook) {
+    if (state === "thinking" || state === "working") { eyes.goalX = 5; eyes.goalY = -3; }
+    else if (state === "listening" || state === "speaking") { eyes.goalX = 0; eyes.goalY = 0; }
+    else { eyes.goalX = (Math.random() - 0.5) * 9; eyes.goalY = (Math.random() - 0.5) * 3; }
+    eyes.nextLook = t + 1.5 + Math.random() * 2.5;
+  }
+  eyes.lookX += (eyes.goalX - eyes.lookX) * 0.08; eyes.lookY += (eyes.goalY - eyes.lookY) * 0.08;
+  const active = state === "listening" || state === "speaking" || state === "thinking" || state === "working";
+  const tilt = state === "thinking" || state === "working" ? 0.07 + Math.sin(t * 1.2) * 0.04
+             : state === "listening" ? -0.06 : Math.sin(t * 0.7) * 0.025;
+
+  flat();
+  ctx.save(); ctx.translate(fx, fy); ctx.scale(sc, sc); ctx.rotate(Math.sin(t * 0.9) * 0.035);
+  // hover jets
+  const fl = 0.55 + 0.25 * Math.sin(t * 23) + level * 0.3;
+  [-7, 7].forEach((x) => {
+    const g = ctx.createRadialGradient(x, 4, 0, x, 4, 9 + fl * 4);
+    g.addColorStop(0, A(0.85 * fl)); g.addColorStop(1, A(0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, 5, 5.5, 8 + fl * 4, 0, 0, 7); ctx.fill();
+  });
+  // legs with orange boots
+  [-7, 7].forEach((x) => {
+    ctx.fillStyle = matte(x, -12, 8); rr(x - 4.5, -18, 9, 14, 4); ctx.fill();
+    ctx.fillStyle = orange(0, -6, 0, 1); rr(x - 5.5, -6, 11, 7, 3.5); ctx.fill();
+  });
+  // arms (white, hanging from orange shoulder pads)
+  const wave = state === "speaking" ? Math.sin(t * 6) * 0.3 : state === "listening" ? 0.12 : Math.sin(t * 1.3) * 0.05;
+  [[-1, 0.18 + wave], [1, -0.18 - (state === "speaking" ? wave * 0.6 : 0)]].forEach(([side, rot]) => {
+    ctx.save(); ctx.translate(side * 25, -46); ctx.rotate(rot);
+    ctx.fillStyle = matte(0, 12, 9); rr(-4.5, 0, 9, 22, 4.5); ctx.fill();
+    ctx.restore();
+  });
+  // torso
+  ctx.fillStyle = matte(0, -36, 30); rr(-23, -54, 46, 38, [18, 18, 13, 13]); ctx.fill();
+  const ao = ctx.createLinearGradient(0, -54, 0, -46);     // soft shadow under the chin
+  ao.addColorStop(0, "rgba(60,50,40,.22)"); ao.addColorStop(1, "rgba(60,50,40,0)");
+  ctx.fillStyle = ao; rr(-16, -54, 32, 8, 4); ctx.fill();
+  // shoulder pads
+  [-1, 1].forEach((side) => {
+    ctx.fillStyle = orange(side * 20, -54, side * 29, -38);
+    rr(side < 0 ? -30 : 21, -53, 9, 19, 4); ctx.fill();
+  });
+  // chest light shows his state
+  ctx.fillStyle = A(0.9); glow(A(0.9), 5); ctx.beginPath(); ctx.arc(10, -30, 1.8, 0, 7); ctx.fill(); noGlow();
+  // neck and orange collar
+  const ng = ctx.createLinearGradient(0, -64, 0, -53); ng.addColorStop(0, "#bdb8af"); ng.addColorStop(1, "#ece9e3");
+  ctx.fillStyle = ng; rr(-7, -64, 14, 11, 3); ctx.fill();
+  ctx.strokeStyle = orange(-12, -54, 12, -52); ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(0, -54, 12, 3.2, 0, 0, Math.PI); ctx.stroke();
+
+  // head
+  ctx.save(); ctx.translate(0, -90); ctx.rotate(tilt);
+  ctx.fillStyle = matte(0, 2, 34); rr(-26, -26, 52, 56, [20, 20, 25, 25]); ctx.fill();
+  ctx.save(); rr(-26, -26, 52, 56, [20, 20, 25, 25]); ctx.clip();
+  const hs = ctx.createLinearGradient(0, -26, 0, -6);          // the hat brim's shadow on his face
+  hs.addColorStop(0, "rgba(70,60,50,.35)"); hs.addColorStop(1, "rgba(70,60,50,0)");
+  ctx.fillStyle = hs; ctx.fillRect(-26, -26, 52, 20);
+  const sd = ctx.createLinearGradient(-26, 0, 26, 0);          // shade on the right side
+  sd.addColorStop(0.6, "rgba(90,80,70,0)"); sd.addColorStop(1, "rgba(90,80,70,.16)");
+  ctx.fillStyle = sd; ctx.fillRect(-26, -26, 52, 56);
+  ctx.restore();
+
+  // eyes: two soft slots
+  ctx.save(); ctx.translate(eyes.lookX, eyes.lookY);
+  const open = 1 - Math.min(1, eyes.blink * 1.2);
+  const slot = (x, h, w = 6.5) => {
+    const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2); g.addColorStop(0, "#121316"); g.addColorStop(1, "#34363c");
+    ctx.fillStyle = g; rr(x - w / 2, -2 - h / 2, w, h, w / 2); ctx.fill();
+    if (active && h > 5) { ctx.fillStyle = A(0.85); glow(A(0.9), 4); rr(x - w / 2 + 1.3, -2 + h / 2 - 4.5, w - 2.6, 3.2, 1.6); ctx.fill(); noGlow(); }
+  };
+  ctx.lineCap = "round"; ctx.strokeStyle = "#26282d"; ctx.lineWidth = 3.2;
+  if (state === "error") {
+    [-9, 9].forEach((x) => { ctx.save(); ctx.translate(x, -2); ctx.rotate(x < 0 ? -0.6 : 0.6); rr(-3.2, -7, 6.4, 14, 3.2); ctx.fillStyle = "#1a1b1f"; ctx.fill(); ctx.restore(); });
+  } else if (state === "off" || !online) {
+    [-9, 9].forEach((x) => { ctx.beginPath(); ctx.moveTo(x - 4, 0); ctx.lineTo(x + 4, 0); ctx.stroke(); });
+    ctx.fillStyle = "#8a8f99"; ctx.font = "bold 8px SF Mono, monospace"; ctx.fillText("z", 15, -10 - (t * 6 % 6));
+  } else if (state === "idle" && open > 0.9 && Math.sin(t * 0.37) > 0.92) {
+    [-9, 9].forEach((x) => { ctx.beginPath(); ctx.moveTo(x - 4, 0); ctx.lineTo(x, -4.5); ctx.lineTo(x + 4, 0); ctx.stroke(); });
+  } else {
+    const base = state === "listening" ? 17 : 15;
+    const talk = state === "speaking" ? 1 - level * 0.35 : 1;
+    const h = Math.max(1.6, base * open * talk);
+    [-9, 9].forEach((x) => slot(x, h));
+  }
+  ctx.restore();
+  // little lens under the hat: lights up with his state
+  ctx.fillStyle = "#2b2d33"; ctx.beginPath(); ctx.ellipse(0, -21, 4.2, 3, 0, 0, 7); ctx.fill();
+  const lens = state === "thinking" || state === "working" ? 0.5 + 0.5 * Math.sin(t * 8) : 0.55 + level * 0.45;
+  ctx.fillStyle = A(lens); glow(A(1), 6); ctx.beginPath(); ctx.arc(0, -21, 1.6, 0, 7); ctx.fill(); noGlow();
+  ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.beginPath(); ctx.arc(-1.4, -22.2, 0.7, 0, 7); ctx.fill();
+
+  // Santa hat: floppy red cone, fur trim and a swinging pompom
+  const sw = Math.sin(t * 1.4 + 0.8) * 2.5 + (state === "speaking" ? Math.sin(t * 9) * 0.8 : 0);
+  const hat = ctx.createLinearGradient(-26, -60, 30, -26);
+  hat.addColorStop(0, "#f0444c"); hat.addColorStop(0.55, "#cf1f2b"); hat.addColorStop(1, "#8f1019");
+  ctx.fillStyle = hat;
+  ctx.beginPath(); ctx.moveTo(-27, -27);
+  ctx.bezierCurveTo(-26, -48, -10, -64, 8, -62);
+  ctx.bezierCurveTo(22, -60, 31, -52, 35 + sw, -42);
+  ctx.quadraticCurveTo(25, -46, 27, -27); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(90,0,10,.35)"; ctx.lineWidth = 1.2;           // a soft fold
+  ctx.beginPath(); ctx.moveTo(-6, -30); ctx.quadraticCurveTo(4, -48, 20, -53); ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,.18)";                              // sheen on the felt
+  ctx.beginPath(); ctx.moveTo(-20, -31); ctx.bezierCurveTo(-19, -46, -8, -56, 4, -57); ctx.bezierCurveTo(-8, -52, -14, -44, -14, -31); ctx.fill();
+  fluff(0, -27, 60, 11, 13, 3.1);
+  pompom(35 + sw, -41, 6.5);
+  ctx.restore();   // head
+  ctx.restore();
+}
+
+// ---- the original Louie (white body, dark visor, glowing eyes, bow tie) with soft 3D shading ----
+const WHITE = ["#ffffff", "#eaeef4", "#b4bfcd"];
+function ball(cx, cy, r, c = WHITE) {            // a soft 3D fill: light from the upper left
+  const g = ctx.createRadialGradient(cx - r * 0.4, cy - r * 0.45, r * 0.05, cx, cy, r * 1.2);
+  g.addColorStop(0, c[0]); g.addColorStop(0.5, c[1]); g.addColorStop(1, c[2]); return g;
+}
+function tube(x0, x1, c0, c1, c2) {              // a cylinder lit from the left
+  const g = ctx.createLinearGradient(x0, 0, x1, 0);
+  g.addColorStop(0, c1); g.addColorStop(0.3, c0); g.addColorStop(1, c2); return g;
+}
+function shapeShade(path, x, y, w, h) {          // contact shadow along the bottom right of a shape
+  ctx.save(); path(); ctx.clip();
+  const g = ctx.createLinearGradient(x, y, x + w * 0.4, y + h);
+  g.addColorStop(0.55, "rgba(40,55,80,0)"); g.addColorStop(1, "rgba(40,55,80,.22)");
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  ctx.restore();
+}
+function sheen(x, y, rx, ry, a = 0.75) {         // a soft specular highlight
+  const g = ctx.createRadialGradient(x, y, 0, x, y, rx);
+  g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, -0.3, 0, 7); ctx.fill();
+}
+
+const OUTFIT = "santa";            // "cloak" (green hooded cloak) or "santa"
+const GREEN = VILLAIN ? ["#356b55", "#1c4636", "#0a2219"] : ["#4d8c72", "#2b6550", "#123a2c"];
+const IRON = ["#b9c0c9", "#7d8693", "#3a414c"];
+const CLOTH = (x0, x1) => VILLAIN ? tube(x0, x1, "#2c5c49", "#1a4034", "#0a2219") : tube(x0, x1, "#3f7d64", "#2a5f4b", "#143d2f");
+function chainmail(x, y, w, h) {                     // tiny staggered rings, clipped by the caller
+  ctx.fillStyle = "rgba(60,70,85,.28)";
+  for (let yy = y; yy < y + h; yy += 2.2)
+    for (let xx = x + ((yy - y) / 2.2 % 2 ? 1.1 : 0); xx < x + w; xx += 2.2) { ctx.beginPath(); ctx.arc(xx, yy, 0.55, 0, 7); ctx.fill(); }
+}
+function drawCapeBack(sway) {                        // the cloak behind him, trailing a little as he flies
+  const g = ctx.createLinearGradient(-30, -50, 30, 0);
+  if (VILLAIN) { g.addColorStop(0, "#1f4a3a"); g.addColorStop(0.6, "#11302a"); g.addColorStop(1, "#051510"); }
+  else { g.addColorStop(0, "#2f6b54"); g.addColorStop(0.6, "#1d4a3a"); g.addColorStop(1, "#0d2a20"); }
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.moveTo(-20, -48);
+  ctx.bezierCurveTo(-30, -36, -34 + sway, -16, -33 + sway * 1.4, 2);
+  ctx.quadraticCurveTo(-16 + sway, 6, -2 + sway, 1); ctx.quadraticCurveTo(14 + sway, 6, 33 + sway * 1.4, 2);
+  ctx.bezierCurveTo(34 + sway, -16, 30, -36, 20, -48); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,.18)"; ctx.lineWidth = 1;          // soft folds
+  [-22, -11, 11, 22].forEach((x) => { ctx.beginPath(); ctx.moveTo(x * 0.6, -40); ctx.quadraticCurveTo(x, -18, x * 1.3 + sway, 2); ctx.stroke(); });
+}
+function drawHoodBack() {                            // inside of the hood, behind the head
+  const g = ctx.createRadialGradient(0, -4, 10, 0, 0, 46);
+  g.addColorStop(0, "#0b1f18"); g.addColorStop(1, "#1d4a3a");
+  ctx.fillStyle = g; rr(-41, -41, 82, 70, 32); ctx.fill();
+}
+function drawHoodFront(sw) {                         // the hood framing his face screen
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-43, 30); ctx.bezierCurveTo(-47, -12, -36, -48, -2, -50 - sw * 0.3);
+  ctx.bezierCurveTo(30, -51, 47, -22, 43, 30);
+  ctx.lineTo(36, 30); ctx.bezierCurveTo(37, 0, 31, -24, 22, -26);                  // inner edge, right
+  ctx.quadraticCurveTo(0, -30, -22, -26); ctx.bezierCurveTo(-31, -24, -37, 0, -36, 30);   // inner edge, left
+  ctx.closePath();
+  const g = ctx.createLinearGradient(-40, -50, 40, 30);
+  if (VILLAIN) { g.addColorStop(0, "#3c7560"); g.addColorStop(0.45, "#1c4637"); g.addColorStop(1, "#08201a"); }
+  else { g.addColorStop(0, "#5a9a7e"); g.addColorStop(0.45, "#2e6a53"); g.addColorStop(1, "#143d2f"); }
+  ctx.fillStyle = g; ctx.fill();
+  ctx.clip();
+  sheen(-18, -38, 15, 5, 0.35);
+  ctx.strokeStyle = "rgba(0,0,0,.22)"; ctx.lineWidth = 1.3;                        // a fold or two
+  ctx.beginPath(); ctx.moveTo(-30, -30); ctx.quadraticCurveTo(-38, 0, -39, 28); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(10, -46); ctx.quadraticCurveTo(30, -38, 39, -10); ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = "rgba(10,30,22,.55)"; ctx.lineWidth = 1.6;                      // shadowed inner rim
+  ctx.beginPath(); ctx.moveTo(36, 30); ctx.bezierCurveTo(37, 0, 31, -24, 22, -26);
+  ctx.quadraticCurveTo(0, -30, -22, -26); ctx.bezierCurveTo(-31, -24, -37, 0, -36, 30); ctx.stroke();
+}
+function drawTunic() {
+  const body = () => rr(-21, -46, 42, 34, 12);
+  ctx.fillStyle = ball(0, -29, 26, GREEN); body(); ctx.fill();
+  shapeShade(body, -21, -46, 42, 34);
+  // patterned front panel
+  ctx.save(); body(); ctx.clip();
+  ctx.fillStyle = "#1c4a3a"; ctx.fillRect(-10, -46, 20, 40);
+  ctx.strokeStyle = "rgba(190,220,205,.45)"; ctx.lineWidth = 0.6;
+  for (let y = -44; y < -12; y += 4.5) for (let x = -8.5; x < 9; x += 4.5) { ctx.strokeRect(x, y, 3.2, 3.2); }
+  ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.fillRect(-10.5, -46, 1, 40); ctx.fillRect(9.5, -46, 1, 40);
+  ctx.restore();
+  sheen(-12, -39, 7, 3.5, 0.35);
+  // cowl at the neck
+  const cw = ctx.createLinearGradient(0, -50, 0, -40); cw.addColorStop(0, "#3c7a62"); cw.addColorStop(1, "#1f5040");
+  ctx.fillStyle = cw; ctx.beginPath(); ctx.moveTo(-17, -47); ctx.quadraticCurveTo(0, -36, 17, -47);
+  ctx.quadraticCurveTo(0, -42, -17, -47); ctx.fill();
+  // belt with a silver buckle
+  const bg = ctx.createLinearGradient(0, -24, 0, -19); bg.addColorStop(0, "#2b2f36"); bg.addColorStop(1, "#0c0e12");
+  ctx.fillStyle = bg; ctx.fillRect(-21, -24, 42, 5);
+  ctx.fillStyle = "rgba(255,255,255,.15)"; ctx.fillRect(-21, -24, 42, 0.8);
+  ctx.strokeStyle = "#dfe4ea"; ctx.lineWidth = 1.4; ctx.strokeRect(-3.6, -25, 7.2, 7);
+  ctx.strokeStyle = "#8a929e"; ctx.lineWidth = 0.6; ctx.strokeRect(-2.2, -23.6, 4.4, 4.2);
+  // round clasps joined by a sagging chain
+  const sag = 7 + Math.sin(t * 1.4) * 0.6;
+  ctx.strokeStyle = "#c9ced6"; ctx.lineWidth = 0.9;
+  for (let i = 0; i <= 10; i++) {
+    const u = i / 10, x = -13 + 26 * u, y = -43 + sag * 4 * u * (1 - u);
+    ctx.beginPath(); ctx.ellipse(x, y, 1.4, 0.9, i % 2 ? 0 : 1.2, 0, 7); ctx.stroke();
+  }
+  [-14, 14].forEach((x) => {
+    ctx.fillStyle = ball(x - 1, -44, 5, ["#ffffff", "#c3c9d2", "#6b7482"]); ctx.beginPath(); ctx.arc(x, -43, 4, 0, 7); ctx.fill();
+    ctx.strokeStyle = "rgba(60,70,85,.6)"; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(x - 2.4, -43); ctx.lineTo(x + 2.4, -43); ctx.moveTo(x, -45.4); ctx.lineTo(x, -40.6); ctx.stroke();
+  });
+  // his little status light on the tunic
+  ctx.fillStyle = A(1); glow(A(0.9), 4); ctx.beginPath(); ctx.arc(14, -30, 1.6, 0, 7); ctx.fill(); noGlow();
+}
+function drawLouie3D(fx, fy, sc) {
+  if (t > eyes.nextBlink) { eyes.blink = 1; eyes.nextBlink = t + 2.5 + Math.random() * 3.5; }
+  eyes.blink = Math.max(0, eyes.blink - 0.12);
+  if (t > eyes.nextLook) {
+    if (state === "thinking" || state === "working") { eyes.goalX = 7; eyes.goalY = -3; }
+    else if (state === "listening" || state === "speaking") { eyes.goalX = 0; eyes.goalY = 0; }
+    else { eyes.goalX = (Math.random() - 0.5) * 10; eyes.goalY = (Math.random() - 0.5) * 4; }
+    eyes.nextLook = t + 1.5 + Math.random() * 2.5;
+  }
+  eyes.lookX += (eyes.goalX - eyes.lookX) * 0.08; eyes.lookY += (eyes.goalY - eyes.lookY) * 0.08;
+  const tilt = state === "thinking" || state === "working" ? 0.08 + Math.sin(t * 1.2) * 0.04
+             : state === "listening" ? -0.06 : Math.sin(t * 0.7) * 0.025;
+
+  flat();
+  lean += (Math.max(-0.35, Math.min(0.35, flightVX / 300)) - lean) * 0.08;
+  const boost = Math.min(1, Math.abs(flightVX) / 120);
+  ctx.save(); ctx.translate(fx, fy); ctx.scale(sc, sc); ctx.rotate(Math.sin(t * 0.9) * 0.035 + lean);
+  // hover jets (bigger while he flies)
+  const fl = 0.55 + 0.25 * Math.sin(t * 23) + level * 0.3 + boost * 0.6;
+  [-8.5, 8.5].forEach((x) => {
+    const g = ctx.createRadialGradient(x, 4, 0, x, 4, 9 + fl * 4);
+    g.addColorStop(0, A(0.9 * fl)); g.addColorStop(1, A(0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, 5, 6, 8 + fl * 4, 0, 0, 7); ctx.fill();
+  });
+  const capeSway = -lean * 22 + Math.sin(t * 1.6) * 1.2;
+  if (OUTFIT === "cloak") drawCapeBack(capeSway);
+  // legs and feet
+  [-8.5, 8.5].forEach((x) => {
+    ctx.fillStyle = OUTFIT === "cloak" ? CLOTH(x - 4.5, x + 4.5) : tube(x - 4.5, x + 4.5, "#5b6880", "#46536a", "#262f3f");
+    rr(x - 4.5, -15, 9, 14, 4); ctx.fill();
+    ctx.fillStyle = ball(x, -2, 8, ["#7d8aa2", "#56627a", "#2e3747"]); rr(x - 6.5, -5, 13, 6, 3); ctx.fill();
+  });
+  // arms
+  const wave = state === "speaking" ? Math.sin(t * 6) * 0.35 : state === "listening" ? 0.15 : Math.sin(t * 1.3) * 0.06;
+  const waving = t < waveUntil;   // right arm up, waving side to side
+  const rightArm = waving ? -2.85 + Math.sin(t * 11) * 0.35 : -0.28 - (state === "speaking" ? wave * 0.6 : 0);
+  [[-1, 0.28 + wave], [1, rightArm]].forEach(([side, rot]) => {
+    ctx.save(); ctx.translate(side * 20, -40); ctx.rotate(rot);
+    const x0 = side < 0 ? -7 : 0;
+    if (OUTFIT === "cloak") {
+      ctx.fillStyle = tube(x0, x0 + 7, "#eef1f5", "#c3cad4", "#7c8696"); rr(x0, 0, 7, 19, 3.5); ctx.fill();
+      ctx.save(); rr(x0, 0, 7, 19, 3.5); ctx.clip(); chainmail(x0, 0, 7, 19);
+      [5, 9.5, 14].forEach((y) => { ctx.fillStyle = tube(x0, x0 + 7, "#4a5468", "#2c3444", "#151a24"); ctx.fillRect(x0, y, 7, 2.2); });
+      ctx.restore();
+    } else {
+      ctx.fillStyle = tube(x0, x0 + 7, "#ffffff", "#e3e8ef", "#a9b4c3"); rr(x0, 0, 7, 19, 3.5); ctx.fill();
+    }
+    ctx.restore();
+  });
+  // body
+  if (OUTFIT === "cloak") { drawTunic(); } else {
+  const bodyPath = () => rr(-21, -46, 42, 34, 12);
+  ctx.fillStyle = ball(0, -29, 26); bodyPath(); ctx.fill();
+  shapeShade(bodyPath, -21, -46, 42, 34);
+  sheen(-9, -39, 10, 4.5, 0.8);
+  // bow tie (shaded) with a glowing knot
+  [-1, 1].forEach((side) => {
+    const g = ctx.createLinearGradient(0, -45, 0, -35); g.addColorStop(0, "#3a4866"); g.addColorStop(1, "#141c2c");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, -40); ctx.lineTo(side * 9.5, -45.5);
+    ctx.quadraticCurveTo(side * 11, -40, side * 9.5, -34.5); ctx.closePath(); ctx.fill();
+  });
+  ctx.fillStyle = A(1); glow(A(0.9), 4); ctx.beginPath(); ctx.arc(0, -40, 2.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(11, -24, 1.8, 0, 7); ctx.fill(); noGlow();
+  ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.beginPath(); ctx.arc(-0.7, -40.8, 0.8, 0, 7); ctx.fill();
+  }
+  // shadow the head casts on the body
+  const hs = ctx.createRadialGradient(0, -46, 0, 0, -46, 22);
+  hs.addColorStop(0, "rgba(40,55,80,.3)"); hs.addColorStop(1, "rgba(40,55,80,0)");
+  ctx.fillStyle = hs; ctx.beginPath(); ctx.ellipse(0, -45, 22, 5, 0, 0, 7); ctx.fill();
+
+  // head
+  ctx.save(); ctx.translate(0, -74); ctx.rotate(tilt);
+  if (OUTFIT === "cloak") drawHoodBack();
+  [-1, 1].forEach((side) => {                         // ear pods
+    const x0 = side < 0 ? -38.5 : 31.5;
+    ctx.fillStyle = VILLAIN ? tube(x0, x0 + 7, "#7d8693", "#565e6b", "#2a3039") : tube(x0, x0 + 7, "#c9d1dc", "#aeb8c6", "#6f7b8e");
+    rr(x0, -10, 7, 20, 3.5); ctx.fill();
+  });
+  const headPath = () => rr(-33, -28, 66, 56, 21);
+  ctx.fillStyle = ball(0, 0, 40, VILLAIN ? IRON : WHITE); headPath(); ctx.fill();
+  shapeShade(headPath, -33, -28, 66, 56);
+  sheen(-16, -20, 14, 5, 0.9);
+  // visor: a recessed rim and deep glass
+  const rim = ctx.createLinearGradient(0, -20, 0, 21);
+  if (VILLAIN) { rim.addColorStop(0, "#2a3038"); rim.addColorStop(1, "#6b7480"); } else { rim.addColorStop(0, "#5f6c83"); rim.addColorStop(1, "#a6b1c2"); }
+  ctx.fillStyle = rim; rr(-27, -19.5, 54, 40, 14); ctx.fill();
+  const vg = ctx.createRadialGradient(-6, -8, 2, 0, 0, 34); vg.addColorStop(0, "#14243a"); vg.addColorStop(1, "#02050a");
+  ctx.fillStyle = vg; rr(-25, -17.5, 50, 36, 12); ctx.fill();
+  ctx.save(); rr(-25, -17.5, 50, 36, 12); ctx.clip();
+  const inner = ctx.createLinearGradient(0, -17.5, 0, -9);   // inner shadow under the rim
+  inner.addColorStop(0, "rgba(0,0,0,.6)"); inner.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = inner; ctx.fillRect(-25, -17.5, 50, 9);
+  ctx.save(); ctx.translate(0, 0.5); ctx.scale(0.72, 0.72); drawFace(); ctx.restore();
+  const refl = ctx.createLinearGradient(-20, -16, -6, 0);     // glossy reflection on the glass
+  refl.addColorStop(0, "rgba(255,255,255,.22)"); refl.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = refl; ctx.beginPath(); ctx.moveTo(-22, -15); ctx.quadraticCurveTo(-8, -18, 6, -15);
+  ctx.quadraticCurveTo(-8, -12, -18, -3); ctx.quadraticCurveTo(-23, -8, -22, -15); ctx.fill();
+  ctx.fillStyle = A(0.08); ctx.fillRect(-25, 10, 50, 9);       // the eyes light up the bottom of the glass
+  ctx.restore();
+  if (VILLAIN) {                                               // rivets around the faceplate
+    [[-22, -22], [-8, -23], [8, -23], [22, -22], [-22, 23], [-8, 24], [8, 24], [22, 23]].forEach(([x, y]) => {
+      ctx.fillStyle = ball(x - 0.6, y - 0.6, 2.4, ["#e6eaef", "#8c95a2", "#30363f"]);
+      ctx.beginPath(); ctx.arc(x, y, 1.6, 0, 7); ctx.fill();
+    });
+  }
+
+  const sw = Math.sin(t * 1.4 + 0.8) * 2.5 + (state === "speaking" ? Math.sin(t * 9) * 0.8 : 0);
+  if (OUTFIT === "cloak") { drawHoodFront(sw); } else {
+  // Santa hat
+  ctx.save(); ctx.translate(0, -2);
+  const hat = ctx.createLinearGradient(-30, -62, 34, -26);
+  hat.addColorStop(0, "#f0444c"); hat.addColorStop(0.55, "#cf1f2b"); hat.addColorStop(1, "#8f1019");
+  ctx.fillStyle = hat;
+  ctx.beginPath(); ctx.moveTo(-31, -27);
+  ctx.bezierCurveTo(-30, -50, -12, -66, 8, -64);
+  ctx.bezierCurveTo(24, -62, 34, -54, 39 + sw, -43);
+  ctx.quadraticCurveTo(28, -47, 31, -27); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(90,0,10,.35)"; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(-6, -30); ctx.quadraticCurveTo(4, -50, 22, -55); ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,.18)";
+  ctx.beginPath(); ctx.moveTo(-23, -31); ctx.bezierCurveTo(-22, -48, -10, -58, 4, -59); ctx.bezierCurveTo(-9, -53, -16, -45, -16, -31); ctx.fill();
+  fluff(0, -27, 70, 12, 15, 3.1);
+  pompom(39 + sw, -42, 7);
+  ctx.restore();
+  }
+  ctx.restore();   // head
+  ctx.restore();
+}
+
+function drawClutter(front) {
+  flat();
+  if (!front) {
+    box(18, 32, 110, 124, 0, 10, "#ffc3e2", "#ee99c6", "#d27fab");       // pink block
+  } else {
+    glow("rgba(120,200,255,.6)", 6);
+    box(102, 116, 100, 112, 0, 9, "#a8e1ff", "#79c3ef", "#5ea9d6");      // blue block
+    noGlow();
+    box(58, 76, 126, 138, 0, 4, "#fff1cf", "#e8d6ad", "#d2c093");        // cream tile
+  }
+}
+
+function frame() {
+  t += 1 / 60;
+  const goal = online ? COLORS[state] : COLORS.off;
+  for (let i = 0; i < 3; i++) color[i] += (goal[i] - color[i]) * 0.08;
+  if (state === "speaking") target = 0.35 + 0.3 * Math.abs(Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1));
+  else if (state === "thinking" || state === "working") target = 0.25 + 0.1 * Math.sin(t * 4);
+  else if (state !== "listening") target *= 0.9;
+  level += (target - level) * 0.25;
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+  if (MODE === "float") drawFloater();
+  else { drawRoom(); drawDesk(); drawClutter(false); drawRobot(...P(80, 92, 0), 0.9, false); drawClutter(true); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+connect();
+</script>
+</body>
+</html>

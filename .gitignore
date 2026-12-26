@@ -1,0 +1,14 @@
+# yours, never uploaded
+config_local.py
+resolve_mcp.json
+*.npy
+*key*.txt
+.env*
+# downloaded or generated
+.venv/
+models/
+__pycache__/
+.DS_Store
+*.bak*
+*.before-*
+*.log
